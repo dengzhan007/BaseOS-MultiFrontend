@@ -29,6 +29,15 @@ jobs:
         with:
           ref: cbe253a43f46cf551cc9a6c79a84015bde3686cf
 
+      - name: Check out committed RG34XX stock capsule reference
+        uses: actions/checkout@v4
+        with:
+          repository: dengzhan007/BaseOS-MultiFrontend
+          ref: 339e1cd5f84a6178c496257f835beb3388b8d9f9
+          path: expected-reference
+          sparse-checkout: manifest/native/rg34xx/capsule.bin
+          sparse-checkout-cone-mode: false
+
       - name: Check out pinned Linkslot LK overlay and pairing tools
         uses: actions/checkout@v4
         with:
@@ -427,6 +436,7 @@ jobs:
             work/h700-loader/mainline/spl-rg34xx-lk-pairing/spl.bin
             work/h700-loader/mainline/spl-rg34xx-lk-pairing/manifest.json
             build/native-lk-capsule/capsule.egon.bin
+            expected-reference/manifest/native/rg34xx/capsule.bin
             build/native-lk-capsule/manifest.json
             build/native-lk-capsule/verification.json
             build/native-lk-capsule/entry-verification.json
