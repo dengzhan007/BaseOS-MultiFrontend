@@ -434,7 +434,23 @@ jobs:
           print(json.dumps(comparison, indent=2, sort_keys=True))
           PY
 
-      - name: Publish native rebuild comparison and failure logs (text only)
+      - name: Check out Linkslot capsule delta auditor (pinned host tool only)
+        uses: actions/checkout@v4
+        with:
+          repository: dengzhan007/Linkslot-Pico-for-H700
+          ref: 4a601851b67edc6428b372e4f259e5becdb96c7a
+          path: .ci/linkslot-delta-tool
+          persist-credentials: false
+
+      - name: Emit byte-exact capsule delta report
+        run: |
+          set -euo pipefail
+          python3 .ci/linkslot-delta-tool/scripts/audit-capsule-delta.py \
+            --reference expected-reference/manifest/native/rg34xx/capsule.bin \
+            --candidate build/native-capsule/capsule.egon.bin \
+            --output build/native-capsule/delta.json
+
+      - name: Publish native rebuild evidence and binary inputs
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -460,5 +476,8 @@ jobs:
             build/native-capsule/verification.json
             build/native-capsule/entry-verification.json
             build/native-capsule/comparison.json
+            build/native-capsule/delta.json
+            build/native-capsule/capsule.egon.bin
+            expected-reference/manifest/native/rg34xx/capsule.bin
           if-no-files-found: warn
           retention-days: 7
