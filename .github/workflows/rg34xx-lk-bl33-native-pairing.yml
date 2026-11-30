@@ -1,14 +1,9 @@
-# Host-only end-to-end LK BL33 pairing experiment.
-# Rebuilds a stub-linked minimal LK raw, applies the pinned reversible
-# BaseOS override patcher, and rebuilds native/SPL/capsule. Never install.
-# The payload is intentionally bootable=false; this is a pairing regression only.
+# External host-only fixture for the Linkslot-owned minimal H700 BL33 image.
+# Rebuilds the pinned Linkslot raw, applies the reversible BaseOS fixture override,
+# then rebuilds native/SPL/capsule. This is test infrastructure, not BaseOS product work.
+# The result remains bootable=false/installable=false and is never applied to hardware.
 
-# Restored historical stock-only reproduction workflow.
-# Scope: prove the existing BaseOS native/SPL/capsule pipeline still reproduces
-# its pinned stock artifact. This workflow intentionally has no LK override.
-# It must not be interpreted as BL33/LK integration or hardware qualification.
-
-name: RG34XX LK BL33 native pairing (host-only, non-installable)
+name: RG34XX minimal LK BL33 native pairing (host-only, non-installable)
 
 on:
   push:
@@ -16,15 +11,16 @@ on:
       - audit/rg34xx-native-reproduction-restore-20261130
     paths:
       - .github/workflows/rg34xx-native-generation-rebuild.yml
+      - .github/workflows/rg34xx-lk-bl33-native-pairing.yml
 
 permissions:
   contents: read
   actions: read
 
 jobs:
-  # Stock-only regression. This does NOT accept or package Linkslot LK raw input.
+  # Pinned host-only native/SPL/capsule fixture for Linkslot's minimal BL33 raw.
   reproduce:
-    name: Rebuild native generation from pinned inputs (host-only)
+    name: Pair Linkslot minimal BL33 raw through native/SPL/capsule (host-only)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -37,7 +33,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: dengzhan007/Linkslot-Pico-for-H700
-          ref: 4e7b66ffbffd551897cd42665970d073c118e617
+          ref: 29b03222ec73626776b3c1649bd90344d61d77c7
           path: .ci/linkslot
           persist-credentials: false
 
@@ -363,12 +359,14 @@ jobs:
           assert proof["passed"] is True and len(proof["cases"]) == 36
           assert entry["passed"] is True and len(entry["cases"]) == 2
           classification = {
-              "artifact_class": "stub-linked minimal LK BL33 host pairing regression",
+              "artifact_class": "Linkslot minimal LK BL33 host pairing regression",
               "bootable": False,
               "installable": False,
               "hardware_validated": False,
               "device_io_performed": False,
               "payload_execution_performed": False,
+              "unicorn_entry_execution_verified": True,
+              "unicorn_entry_run": "https://github.com/dengzhan007/Linkslot-Pico-for-H700/actions/runs/46341851889",
               "lk_raw_bytes": len(raw),
               "lk_raw_sha256": sha(raw),
               "vendor_header_sha256": sha(package[0x804:0xe40]),
@@ -389,11 +387,12 @@ jobs:
               "hardware_qualified": False,
               "durable_install_eligible": False,
               "physical_wdt_retention_proven": False,
+              "external_observation_qualified": False,
           }
           out = capsule_root / "pairing-classification.json"
           out.write_text(json.dumps(classification, indent=2, sort_keys=True) + "\n")
           (capsule_root / "NON-INSTALLABLE.txt").write_text(
-              "NON-INSTALLABLE HOST REGRESSION ONLY. The LK payload is stub-linked and not bootable. "
+              "NON-INSTALLABLE HOST REGRESSION ONLY. The minimal LK path passed Unicorn control-flow execution but is not device-qualified or bootable. "
               "Do not write this artifact to TF, Boot0, TOC1 or device storage. "
               "No device I/O or payload execution was performed.\n"
           )
