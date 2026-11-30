@@ -405,8 +405,10 @@ jobs:
           set -euo pipefail
           python3 .ci/linkslot/scripts/patch-baseos-native-lk-override.py \
             --baseos-root "$PWD" --restore
-          git diff --exit-code
-          test -z "$(git status --porcelain)"
+          # Build outputs and audit artifacts are intentionally untracked in this
+          # disposable runner. Verify only the one tracked builder file we patched.
+          git diff --exit-code -- experiments/h700-boot-speed/native/build.py
+          test -z "$(git status --porcelain -- experiments/h700-boot-speed/native/build.py)"
 
       - name: Publish non-installable LK pairing evidence and build logs
         if: always()
