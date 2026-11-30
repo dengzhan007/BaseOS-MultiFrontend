@@ -35,6 +35,15 @@ jobs:
           sparse-checkout: manifest/native/rg34xx/capsule.bin
           sparse-checkout-cone-mode: false
 
+      - name: Download pinned stock native/capsule manifests
+        uses: actions/download-artifact@v4
+        with:
+          name: RG34XX-SPL-Capsule-Reproduction-aad2d090ce8140179c399d4ac1cae0267a4cff6e
+          github-token: ${{ github.token }}
+          repository: dengzhan007/BaseOS-MultiFrontend
+          run-id: 46331498020
+          path: expected-stock-manifests
+
       - name: Check out pinned Linkslot H700 integration source
         uses: actions/checkout@v4
         with:
@@ -450,6 +459,26 @@ jobs:
             --candidate build/native-capsule/capsule.egon.bin \
             --output build/native-capsule/delta.json
 
+      - name: Check out Linkslot capsule semantic auditor (pinned host tool only)
+        uses: actions/checkout@v4
+        with:
+          repository: dengzhan007/Linkslot-Pico-for-H700
+          ref: 5a56030f7fd53b824cd5c158fa93756e61251b32
+          path: .ci/linkslot-semantic-audit
+          persist-credentials: false
+
+      - name: Verify every capsule delta is a derived or generation-bound field
+        run: |
+          set -euo pipefail
+          python3 .ci/linkslot-semantic-audit/scripts/audit-capsule-delta-semantics.py \
+            --reference expected-reference/manifest/native/rg34xx/capsule.bin \
+            --candidate build/native-capsule/capsule.egon.bin \
+            --reference-capsule-manifest expected-stock-manifests/build/native-capsule/manifest.json \
+            --candidate-capsule-manifest build/native-capsule/manifest.json \
+            --reference-native-manifest expected-stock-manifests/build/native-reproduction/manifest.json \
+            --candidate-native-manifest build/native-reproduction/manifest.json \
+            --output build/native-capsule/semantic-audit.json
+
       - name: Publish native rebuild evidence and binary inputs
         if: always()
         uses: actions/upload-artifact@v4
@@ -477,6 +506,7 @@ jobs:
             build/native-capsule/entry-verification.json
             build/native-capsule/comparison.json
             build/native-capsule/delta.json
+            build/native-capsule/semantic-audit.json
             build/native-capsule/capsule.egon.bin
             expected-reference/manifest/native/rg34xx/capsule.bin
           if-no-files-found: warn
