@@ -313,6 +313,32 @@ jobs:
           python3 experiments/h700-boot-speed/native/capsule/verify.py build/native-lk-capsule
           python3 experiments/h700-boot-speed/native/capsule/verify-entry.py build/native-lk-capsule
 
+      - name: Download pinned stock native/capsule reference manifests
+        uses: actions/download-artifact@v4
+        with:
+          name: RG34XX-SPL-Capsule-Reproduction-aad2d090ce8140179c399d4ac1cae0267a4cff6e
+          repository: dengzhan007/BaseOS-MultiFrontend
+          run-id: 46331498020
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: stock-reference
+
+      - name: Audit exact capsule delta and semantic invariants
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .ci/linkslot/scripts/audit-capsule-delta.py \
+            --reference expected-reference/manifest/native/rg34xx/capsule.bin \
+            --candidate build/native-lk-capsule/capsule.egon.bin \
+            --output build/native-lk-capsule/capsule-delta.json
+          python3 .ci/linkslot/scripts/audit-capsule-delta-semantics.py \
+            --reference expected-reference/manifest/native/rg34xx/capsule.bin \
+            --candidate build/native-lk-capsule/capsule.egon.bin \
+            --reference-capsule-manifest stock-reference/build/native-capsule/manifest.json \
+            --candidate-capsule-manifest build/native-lk-capsule/manifest.json \
+            --reference-native-manifest stock-reference/build/native-reproduction/manifest.json \
+            --candidate-native-manifest build/native-lk-pairing/manifest.json \
+            --output build/native-lk-capsule/capsule-semantic-audit.json
+
       - name: Verify LK raw, vendor header, native generation, SPL and capsule pairing
         shell: bash
         run: |
@@ -436,6 +462,10 @@ jobs:
             work/h700-loader/mainline/spl-rg34xx-lk-pairing/spl.bin
             work/h700-loader/mainline/spl-rg34xx-lk-pairing/manifest.json
             build/native-lk-capsule/capsule.egon.bin
+            build/native-lk-capsule/capsule-delta.json
+            build/native-lk-capsule/capsule-semantic-audit.json
+            stock-reference/build/native-capsule/manifest.json
+            stock-reference/build/native-reproduction/manifest.json
             expected-reference/manifest/native/rg34xx/capsule.bin
             build/native-lk-capsule/manifest.json
             build/native-lk-capsule/verification.json
