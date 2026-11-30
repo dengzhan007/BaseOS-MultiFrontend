@@ -51,7 +51,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: dengzhan007/Linkslot-Pico-for-H700
-          ref: 7def27e3d73b5071964bde8e45eaf3ef4b17db43
+          ref: bcc70afeda40a22facf0b7f90fdf3e825c438ddc
           path: .ci/linkslot
           persist-credentials: false
 
