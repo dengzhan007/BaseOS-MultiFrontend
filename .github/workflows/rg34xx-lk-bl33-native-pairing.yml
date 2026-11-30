@@ -38,6 +38,15 @@ jobs:
           sparse-checkout: manifest/native/rg34xx/capsule.bin
           sparse-checkout-cone-mode: false
 
+      - name: Check out pinned RG34XX BL31 monitor evidence
+        uses: actions/checkout@v4
+        with:
+          repository: dengzhan007/Linkslot-Pico-for-H700
+          ref: reports
+          path: monitor-evidence
+          sparse-checkout: reports/rg34xx-inventory-20261128-2356-bootfmt/toc1-package.bin
+          sparse-checkout-cone-mode: false
+
       - name: Check out pinned Linkslot LK overlay and pairing tools
         uses: actions/checkout@v4
         with:
@@ -313,6 +322,22 @@ jobs:
           python3 experiments/h700-boot-speed/native/capsule/verify.py build/native-lk-capsule
           python3 experiments/h700-boot-speed/native/capsule/verify-entry.py build/native-lk-capsule
 
+      - name: Execute matched BL31 with the exact candidate BL33 preloaded
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .ci/linkslot/tools/instrument-monitor-dram-accesses.py \
+            experiments/h700-boot-speed/spl/verify-monitor.py \
+            experiments/h700-boot-speed/spl/verify-monitor-dram-lk.py
+          python3 experiments/h700-boot-speed/spl/verify-monitor-dram-lk.py \
+            monitor-evidence/reports/rg34xx-inventory-20261128-2356-bootfmt/toc1-package.bin \
+            work/rg34xx/inventory/boot0.bin \
+            build/native-lk-pairing/bl31-entry-memory-trace.json \
+            --candidate-bl33 build/native-lk-pairing/loader.bin
+          python3 .ci/linkslot/tools/audit-monitor-bl33-slot-accesses.py \
+            --input build/native-lk-pairing/bl31-entry-memory-trace.json \
+            --loader-manifest build/native-lk-pairing/manifest.json \
+            --output build/native-lk-pairing/bl31-slot-access-audit.json
       - name: Download pinned stock native/capsule reference manifests
         uses: actions/download-artifact@v4
         with:
@@ -434,16 +459,17 @@ jobs:
           print(json.dumps(classification, indent=2))
           PY
 
-      - name: Restore the pinned BaseOS builder source after pairing
+      - name: Restore pinned BaseOS builder and monitor verifier sources
         shell: bash
         run: |
           set -euo pipefail
           python3 .ci/linkslot/scripts/patch-baseos-native-lk-override.py \
             --baseos-root "$PWD" --restore
+          git checkout -- experiments/h700-boot-speed/spl/verify-monitor.py
           # Build outputs and audit artifacts are intentionally untracked in this
-          # disposable runner. Verify only the one tracked builder file we patched.
-          git diff --exit-code -- experiments/h700-boot-speed/native/build.py
-          test -z "$(git status --porcelain -- experiments/h700-boot-speed/native/build.py)"
+          # disposable runner. Verify only the two tracked source files we patched.
+          git diff --exit-code -- experiments/h700-boot-speed/native/build.py experiments/h700-boot-speed/spl/verify-monitor.py
+          test -z "$(git status --porcelain -- experiments/h700-boot-speed/native/build.py experiments/h700-boot-speed/spl/verify-monitor.py)"
 
       - name: Publish non-installable LK pairing evidence and build logs
         if: always()
@@ -452,6 +478,8 @@ jobs:
           name: NON-INSTALLABLE-RG34XX-LK-BL33-Pairing-${{ github.sha }}
           path: |
             build/native-lk-pairing/manifest.json
+            build/native-lk-pairing/bl31-entry-memory-trace.json
+            build/native-lk-pairing/bl31-slot-access-audit.json
             build/native-lk-pairing/policy.json
             build/native-lk-pairing/native-generated.h
             build/native-lk-pairing/comparison.json
