@@ -7,6 +7,9 @@ name: RG34XX capsule diagnostic build (host-only, non-installable)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - diag/capsule-state-prints
 
 permissions:
   contents: read
@@ -505,5 +508,6 @@ jobs:
             build/native-lk-capsule/comparison.json
           if-no-files-found: warn
           retention-days: 7
+
 
 
