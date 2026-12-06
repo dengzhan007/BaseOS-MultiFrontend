@@ -72,7 +72,8 @@ def run(variant,name,route='native',pair=(0,0),seed=1,media=0,mutation=None,sctl
    return
   if syms['saved_context']<=at and at+size<=syms['saved_context']+72:region='entry-context'
   elif 0x56000<=at and at+size<=0x57000:region='private-stack';state['min_stack']=min(state['min_stack'],at)
-  elif 0x50000<=at and at+size<=0x50000+stub_size:region='copy-stub'
+  elif 0x05000000<=at and at+size<=0x05001000:region='uart-thr'
+ elif 0x50000<=at and at+size<=0x50000+stub_size:region='copy-stub'
   elif 0x52000<=at and at+size<=0x52048:region='copy-context'
   elif copied[0] and 0x20000<=at and at+size<=0x30000:region='selected-output'
   else:raise AssertionError(('out-of-bounds SRAM store',hex(at),hex(mc.reg_read(a.UC_ARM_REG_PC)),size,name))
