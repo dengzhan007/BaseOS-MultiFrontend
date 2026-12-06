@@ -36,41 +36,6 @@ static uint32_t fnv(const uint8_t *data, uint32_t bytes)
     return value;
 }
 
-/*
- * Minimal UART0 output. The SPL has already configured the port, so these
- * writes only report state; they never change the boot decision.
- */
-#define UART0_BASE UINT32_C(0x05000000)
-
-static void capsule_putc(char c)
-{
-    while ((*(volatile uint32_t *)(uintptr_t)(UART0_BASE + 0x14u) & 0x20u) == 0u) {
-    }
-    *(volatile uint32_t *)(uintptr_t)UART0_BASE = (uint32_t)(uint8_t)c;
-}
-
-static void capsule_puts(const char *s)
-{
-    while (*s != '\0') capsule_putc(*s++);
-}
-
-static void capsule_hex(uint32_t value)
-{
-    static const char digits[] = "0123456789abcdef";
-    capsule_puts("0x");
-    for (int shift = 28; shift >= 0; shift -= 4)
-        capsule_putc(digits[(value >> shift) & 0xfu]);
-}
-
-static void capsule_report(const char *tag, uint32_t value)
-{
-    capsule_puts("CAPSULE_");
-    capsule_puts(tag);
-    capsule_puts("=");
-    capsule_hex(value);
-    capsule_putc('\n');
-}
-
 static int header_valid(void)
 {
     const uint8_t *header = (void *)UINT32_C(0x20000);
@@ -114,21 +79,11 @@ static int arm_watchdog(void)
 uint32_t capsule_main(void)
 {
     if (!header_valid()) return 0;
-    capsule_report("RET", read32(RETENTION));
-    capsule_report("GP14", read32(GP14));
-    capsule_report("GP15", read32(GP15));
     int resume = !!(read32(RETENTION) & UINT32_C(0x10000));
-    capsule_report("RESUME", (uint32_t)resume);
-    if (resume) {
-        capsule_puts("CAPSULE_PATH=STOCK_RESUME\n");
-        return fnv(STOCK, UINT32_C(0x10000)) == STOCK_FNV ? prepare_copy(STOCK) : 0;
-    }
+    if (resume) return fnv(STOCK, UINT32_C(0x10000)) == STOCK_FNV ? prepare_copy(STOCK) : 0;
     struct attempt_pair pair = pair_read(&io);
-    if (boot_plan(pair, 0, CAPSULE_COOKIE) != NATIVE_ATTEMPT) {
-        capsule_puts("CAPSULE_PATH=STOCK_PAIR\n");
+    if (boot_plan(pair, 0, CAPSULE_COOKIE) != NATIVE_ATTEMPT)
         return fnv(STOCK, UINT32_C(0x10000)) == STOCK_FNV ? prepare_copy(STOCK) : 0;
-    }
-    capsule_puts("CAPSULE_PATH=NATIVE\n");
     if (fnv(STOCK, UINT32_C(0x10000)) != STOCK_FNV) return 0;
     if (fnv(NATIVE, UINT32_C(0xc000)) != NATIVE_FNV) return prepare_copy(STOCK);
 #if RAW_CAPSULE_ARM_PROTOCOL
