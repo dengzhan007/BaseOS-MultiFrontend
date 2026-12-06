@@ -130,6 +130,19 @@ uint32_t capsule_main(void)
         return fnv(STOCK, UINT32_C(0x10000)) == STOCK_FNV ? prepare_copy(STOCK) : 0;
     }
     struct attempt_pair pair = pair_read(&io);
+    /*
+     * A pair left over from an older generation can never be acknowledged:
+     * attempt_ack only clears the pair that matches the generation currently
+     * running. Such a stale record would latch the device in STOCK_RECOVERY
+     * forever, so retire it here. A same-generation pending attempt is left
+     * untouched.
+     */
+    if (pair.cookie != 0u && pair.cookie != CAPSULE_COOKIE) {
+        rtc_write(0, ATTEMPT_COOKIE, 0u);
+        rtc_write(0, ATTEMPT_MARKER, 0u);
+        fence(0);
+        pair = pair_read(&io);
+    }
     if (boot_plan(pair, 0, CAPSULE_COOKIE) != NATIVE_ATTEMPT) {
         capsule_puts("CAPSULE_PATH=STOCK_PAIR\n");
         return fnv(STOCK, UINT32_C(0x10000)) == STOCK_FNV ? prepare_copy(STOCK) : 0;
