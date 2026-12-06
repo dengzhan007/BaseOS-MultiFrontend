@@ -10,9 +10,6 @@ on:
   push:
     branches:
       - diag/capsule-state-prints
-  push:
-    branches:
-      - diag/capsule-state-prints
 
 permissions:
   contents: read
