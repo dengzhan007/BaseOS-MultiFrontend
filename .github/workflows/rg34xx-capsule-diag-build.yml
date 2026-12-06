@@ -25,10 +25,15 @@ jobs:
       - name: Check out pinned BaseOS source
         uses: actions/checkout@v4
         with:
-          ref: diag/capsule-state-prints
+          ref: cbe253a43f46cf551cc9a6c79a84015bde3686cf
 
-      - name: Check out committed RG34XX stock capsule reference
-        uses: actions/checkout@v4
+      - name: Apply capsule state-print patch
+        run: |
+          git fetch --depth 1 origin diag/capsule-state-prints
+          git checkout FETCH_HEAD -- experiments/h700-boot-speed/native/capsule/capsule.c
+          git --no-pager diff --stat HEAD -- experiments/h700-boot-speed/native/capsule/capsule.c
+
+      - name: Check out committed RG34XX stock capsule reference        uses: actions/checkout@v4
         with:
           repository: dengzhan007/BaseOS-MultiFrontend
           ref: 339e1cd5f84a6178c496257f835beb3388b8d9f9
@@ -508,6 +513,7 @@ jobs:
             build/native-lk-capsule/comparison.json
           if-no-files-found: warn
           retention-days: 7
+
 
 
 
