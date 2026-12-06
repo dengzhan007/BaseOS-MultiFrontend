@@ -23,6 +23,10 @@ def run(variant,name,route='native',pair=(0,0),seed=1,media=0,mutation=None,sctl
  assert blob[0x1000:0x11000]==inputs['stock'] and blob[0x11000:0x1d000]==inputs['native']
  m=u.Uc(u.UC_ARCH_ARM,u.UC_MODE_ARM);m.ctl_set_cpu_model(a.UC_CPU_ARM_CORTEX_A15)
  m.mem_map(0x20000,0x38000);m.mem_write(0x20000,blob);m.mem_map(RTC,0x1000);m.mem_map(WDT,0x1000)
+ # Minimal UART0 model: the capsule reports boot state through THR when built
+ # with -DCAPSULE_STATE_PRINTS. Mapping the page with LSR.THRE set keeps the
+ # transmit wait loop from faulting; the reported bytes are not asserted on.
+ m.mem_map(0x05000000,0x1000);m.mem_write(0x05000014,struct.pack('<I',0x20))
  rng=random.Random(seed);initial=[rng.getrandbits(32) for _ in REGS];initial[13]=0xdead0000+seed*0x100;initial[14]=rng.getrandbits(30)*4
  cpsr=(rng.getrandbits(4)<<28)|(rng.getrandbits(1)<<27)|(rng.getrandbits(4)<<16)|(rng.getrandbits(3)<<6)|mode
  m.reg_write(a.UC_ARM_REG_CPSR,cpsr)

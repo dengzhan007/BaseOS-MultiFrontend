@@ -30,7 +30,7 @@ jobs:
       - name: Overlay the diagnostic capsule sources
         run: |
           git fetch --depth 1 origin diag/capsule-state-prints
-          for f in capsule/capsule.c capsule/build.py; do git checkout FETCH_HEAD -- experiments/h700-boot-speed/native/$f; done
+          for f in capsule/capsule.c capsule/build.py capsule/verify.py; do git checkout FETCH_HEAD -- experiments/h700-boot-speed/native/$f; done
           git checkout FETCH_HEAD -- experiments/h700-boot-speed/native/build-release.py
           git --no-pager diff --stat HEAD -- experiments/h700-boot-speed/native
 
