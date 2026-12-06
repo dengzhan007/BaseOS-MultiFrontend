@@ -33,7 +33,8 @@ jobs:
           git checkout FETCH_HEAD -- experiments/h700-boot-speed/native/capsule/capsule.c
           git --no-pager diff --stat HEAD -- experiments/h700-boot-speed/native/capsule/capsule.c
 
-      - name: Check out committed RG34XX stock capsule reference        uses: actions/checkout@v4
+      - name: Check out committed RG34XX stock capsule reference
+        uses: actions/checkout@v4
         with:
           repository: dengzhan007/BaseOS-MultiFrontend
           ref: 339e1cd5f84a6178c496257f835beb3388b8d9f9
@@ -513,6 +514,7 @@ jobs:
             build/native-lk-capsule/comparison.json
           if-no-files-found: warn
           retention-days: 7
+
 
 
 
