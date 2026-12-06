@@ -81,7 +81,7 @@ def build(inner, stock_path, native_manifest_path, output, diagnostic=False, pur
              "-fno-asynchronous-unwind-tables", "-ffreestanding", "-fno-builtin", "-fstack-usage",
              "-DRAW_CAPSULE_ARM_PROTOCOL=1", "-I" + str(HERE / "include"), "-I" + str(ROOT / "src"),
              "-include", str(output / "config-values.h")]
-    if state_prints:
+    if state_prints or os.environ.get("CAPSULE_STATE_PRINTS") == "1":
         # Diagnostic build only; the host proofs keep this off because the
         # emulated capsule has no UART mapping.
         flags.append("-DCAPSULE_STATE_PRINTS=1")

@@ -319,7 +319,7 @@ jobs:
       - name: Build and execute raw-capsule host proofs
         run: |
           set -euo pipefail
-          python3 experiments/h700-boot-speed/native/capsule/build.py \
+          CAPSULE_STATE_PRINTS=1 python3 experiments/h700-boot-speed/native/capsule/build.py \
             work/h700-loader/mainline/spl-rg34xx-lk-pairing \
             work/rg34xx/inventory/boot0.bin \
             build/native-lk-pairing \
