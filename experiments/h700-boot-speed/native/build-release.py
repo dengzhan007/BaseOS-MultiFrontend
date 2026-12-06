@@ -108,7 +108,7 @@ def main():
         native = out / "native"
         module("release_native", HERE / "build.py").build(target, inv, native, raw_capsule=True)
         inner = spl(target, inv, native, out / "mainline")
-        module("release_capsule", HERE / "capsule/build.py").build(inner, inv / "boot0.bin", native, out / "capsule")
+        module("release_capsule", HERE / "capsule/build.py").build(inner, inv / "boot0.bin", native, out / "capsule", state_prints=True)
     package(target, out)
 
 

@@ -26,7 +26,7 @@ def fnv(data):
     return value
 
 
-def build(inner, stock_path, native_manifest_path, output, diagnostic=False, purpose=None):
+def build(inner, stock_path, native_manifest_path, output, diagnostic=False, purpose=None, state_prints=False):
     assert not output.exists(), "choose a fresh immutable output directory"
     assert not diagnostic or purpose, "diagnostic capsules require a distinct explicit purpose"
     if native_manifest_path.is_dir():
@@ -81,6 +81,10 @@ def build(inner, stock_path, native_manifest_path, output, diagnostic=False, pur
              "-fno-asynchronous-unwind-tables", "-ffreestanding", "-fno-builtin", "-fstack-usage",
              "-DRAW_CAPSULE_ARM_PROTOCOL=1", "-I" + str(HERE / "include"), "-I" + str(ROOT / "src"),
              "-include", str(output / "config-values.h")]
+    if state_prints:
+        # Diagnostic build only; the host proofs keep this off because the
+        # emulated capsule has no UART mapping.
+        flags.append("-DCAPSULE_STATE_PRINTS=1")
     linker = """ENTRY(entry)
 SECTIONS {
  .header 0x20000 : { KEEP(*(.header)) }
