@@ -1,0 +1,24 @@
+[    1.003088] HDMI 2.0 driver init start!
+[    1.003101] boot_hdmi=false
+[    1.003855] Can not find the node of esm
+[    1.003868] ERROR: pinctrl_get for HDMI2.0 DDC fail
+[    1.003958] Get hdmi_power0:vcc-hdmi
+[    1.004006] 6000000.hdmi supply vcc-hdmi not found, using dummy regulator
+[    1.004107] Get hdmi_power1:vdd-hdmi
+[    1.004132] 6000000.hdmi supply vdd-hdmi not found, using dummy regulator
+[    1.005601] hdmi_cec_init
+[    1.006324] HDMI2.0 module init end
+[    1.063691] [sound  402][CODEC-HDMI sunxi_codec_dev_probe] register codec-hdmi success
+[    1.067350] sunxi-snd-mach soc@03000000:ahub1_mach: soc@03000000:hdmi_codec <-> soc@03000000:ahub1_plat mapping ok
+[    1.069494]   #2: ahubhdmi
+[    1.350564] mali gpu: Regulators probed: 0
+[    1.350634] mali gpu: Clocks probed: 2
+[    1.351255] mali gpu: [960mv-648MHz] bak[950mv-600MHz] inde_power:0 idle:1 dvfs:1
+[    1.351391] mali gpu: GPU identified as 0x3 arch 7.0.9 r0p0 status 0
+[    1.352071] mali gpu: No memory group manager is configured
+[    1.352770] mali gpu: Using configured power model mali-simple-power-model, and fallback mali-simple-power-model
+[    1.363571] mali gpu: Probed as mali0
+[    1.363799] Error reading temperature for gpu thermal zone: -11
+[    1.583794] Error reading temperature for gpu thermal zone: -11
+[    1.803806] Error reading temperature for gpu thermal zone: -11
+[   13.183765] hdmi_hpd_sys_config_release

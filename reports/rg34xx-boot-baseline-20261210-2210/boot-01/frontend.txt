@@ -1,0 +1,27 @@
+frontend_session_pid=1333
+--- cmdline
+/bin/sh /sbin/frontend-session 
+--- stat
+1333 (frontend-sessio) S 1 1333 1333 0 -1 4210688 446 62498 0 3 2 0 26 34 20 0 1 0 161 1429504 213 18446744073709551615 4194304 5287240 548785722064 0 0 0 0 4 65538 1 0 0 17 1 0 0 2 0 0 5362384 5374769 935833600 548785725036 548785725067 548785725067 548785725409 0
+--- key status fields
+Name:	frontend-sessio
+State:	S (sleeping)
+PPid:	1
+Threads:	1
+--- children (pid, starttime_ticks, cmdline)
+2491 starttime=573 /bin/sh /mnt/sdcard/System/linkSlot/shell/launch.sh 
+--- grandchildren (pid, ppid, starttime_ticks, cmdline)
+2491 ppid=1333 starttime=573 /bin/sh /mnt/sdcard/System/linkSlot/shell/launch.sh 
+--- clock ticks per second (for starttime conversion)
+100
+--- frontend UI process (cmdline under linkSlot/bin)
+2563 starttime=582 1445 375 0 /lib/ld-linux-aarch64.so.1 /mnt/sdcard/System/linkSlot/bin/linkslot 
+--- frontend-ish processes
+ 1333 root      0:00 {frontend-sessio} /bin/sh /sbin/frontend-session
+ 2491 root      0:00 /bin/sh /mnt/sdcard/System/linkSlot/shell/launch.sh
+ 2529 root      0:00 sh /mnt/sdcard/System/linkSlot/shell/led.sh loop
+ 2542 root      0:00 sh /mnt/sdcard/System/linkSlot/shell/lid.sh loop
+ 2563 root      0:18 /lib/ld-linux-aarch64.so.1 /mnt/sdcard/System/linkSlot/bin/linkslot
+--- frontend script metadata (no contents)
+-rwxr-xr-x    1 root     root          3564 Dec 10 06:43 [1;32m/mnt/sdcard/System/linkSlot/shell/launch.sh[m
+-rwxr-xr-x    1 root     root         20197 Nov 20 00:24 [1;32m/sbin/frontend-session[m

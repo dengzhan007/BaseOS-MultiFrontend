@@ -1,0 +1,22 @@
+# /etc/os-release
+NAME="Base OS"
+ID=baseos
+VERSION_ID=1.5.3
+PRETTY_NAME="Base OS 1.5.3 (h700)"
+
+# /etc/version
+
+# uboot / boot message
+partitions=special@mmcblk0p1:boot-resource@mmcblk0p2:env@mmcblk0p3:boot@mmcblk0p4:rootfs@mmcblk0p5:appfs@mmcblk0p6:UDISK@mmcblk0p7
+boot_type=1
+uboot_message=2018.05(05/26/2026-13:55:09)
+
+# uname
+Linux rg34xx 4.9.170 #19 SMP PREEMPT Tue May 26 13:58:08 CST 2026 aarch64 Linux
+
+# build/version-ish files (names only)
+-rw-r--r--    1 root     root           282 Nov 20 00:24 [0;0m/etc/baseos-release[m
+-rw-r--r--    1 root     root            77 Nov 20 00:24 [0;0m/etc/os-release[m
+
+# git revision if present
+no git metadata at /

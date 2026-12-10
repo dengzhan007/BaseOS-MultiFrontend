@@ -1,0 +1,20 @@
+[    1.060911] EXT4-fs (mmcblk0p5): couldn't mount as ext3 due to feature incompatibilities
+[    1.071179] EXT4-fs (mmcblk0p5): mounted filesystem with ordered data mode. Opts: (null)
+[    1.071208] VFS: Mounted root (ext4 filesystem) readonly on device 179:5.
+[    1.072502] Freeing unused kernel memory: 2688K
+[    1.142127] EXT4-fs (mmcblk0p5): re-mounted. Opts: data=ordered,nobarrier,noauto_da_alloc
+[    2.198672] EXT4-fs (mmcblk0p6): mounted filesystem with ordered data mode. Opts: (null)
+[    2.392124] FAT-fs (mmcblk0p7): Volume was not properly unmounted. Some data may be corrupt. Please run fsck.
+[    5.868815] baseos-frontend-paths: bind-mounted /mnt/sdcard/Roms -> /mnt/sdcard/Games
+[    6.053718] baseos-frontend-paths: bind-mounted /mnt/sdcard/SYSTEM -> /mnt/sdcard/Frontends/linkslot-0.0.1/SYSTEM
+[    6.086930] baseos-frontend-paths: bind-mounted /mnt/sdcard/.userdata -> /mnt/sdcard/.baseos/instances/linkslot-0.0.1--default/userdata
+[    6.128800] baseos-frontend-paths: bind-mounted /mnt/sdcard/Bootlogos -> /mnt/sdcard/Frontends/linkslot-0.0.1/Bootlogos
+[    6.150551] baseos-frontend-paths: path alias conflict: could not remove placeholder tree /mnt/sdcard/Guides
+[    6.194911] baseos-frontend-paths: bind-mounted /mnt/sdcard/Info -> /mnt/sdcard/Frontends/linkslot-0.0.1/Info
+[    6.221726] baseos-frontend-paths: path alias conflict: could not remove placeholder tree /mnt/sdcard/Labels
+[    6.237200] baseos-frontend-paths: path alias conflict: preserving existing /mnt/sdcard/Music
+[    6.276344] baseos-frontend-paths: bind-mounted /mnt/sdcard/Overlay -> /mnt/sdcard/Frontends/linkslot-0.0.1/Overlay
+[    6.296162] baseos-frontend-paths: path alias conflict: preserving existing /mnt/sdcard/States
+[    6.306977] baseos-frontend-paths: path alias conflict: preserving existing /mnt/sdcard/Wallpapers
+[    6.345873] baseos-frontend-paths: bind-mounted /mnt/sdcard/linkSlot -> /mnt/sdcard/Frontends/linkslot-0.0.1/linkSlot
+[    6.391850] baseos-frontend-paths: shared BaseOS core library mounted at /mnt/sdcard/Frontends/linkslot-0.0.1/SYSTEM/h700/cores (frontend files remain underneath)

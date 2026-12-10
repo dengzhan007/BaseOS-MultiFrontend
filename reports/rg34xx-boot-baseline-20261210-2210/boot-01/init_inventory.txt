@@ -1,0 +1,6 @@
+total 28
+-rwxr-xr-x    1 root     root           991 Nov 20 00:24 [1;32mdev[m
+-rwxr-xr-x    1 root     root           699 Nov 20 00:24 [1;32mrcK[m
+-rwxr-xr-x    1 root     root         19422 Nov 20 00:24 [1;32mrcS[m
+
+total 0

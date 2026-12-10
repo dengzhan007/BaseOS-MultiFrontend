@@ -1,0 +1,11 @@
+boot_index=1
+boot_kind=cold
+collected_at_local=2026-12-10T22:04:53+08:00
+collected_at_utc=2026-12-10T14:05:00+00:00
+device_serial=2c00107411818711bd2
+boot_id=9d30645a-c978-4336-a498-96ba184712ec
+btime_epoch=1796888909
+uptime_seconds_at_collect=77.37
+first_retained_dmesg_seconds=0.766933
+dmesg_truncated_at_start=likely
+note=user power-cycled; collected after uptime>=60s

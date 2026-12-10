@@ -1,0 +1,5 @@
+boot_index,boot_kind,boot_id,btime_epoch,collected_at_local,uptime_at_collect_s,dmesg_first_retained_s,dmesg_last_s,dmesg_lines,display_ready_s,rootfs_mounted_s,init_started_s,rootfs_remounted_s,frontend_session_start_s,frontend_ui_pid,frontend_ui_start_s,ui_minus_init_s,ui_running_at_collect
+1,cold,9d30645a-c978-4336-a498-96ba184712ec,1796888909,2026-12-10T22:04:53+08:00,77.37,0.766933,20.964003,410,1.054250,1.131314,1.132640,1.201981,1.61,2563,5.82,4.69,yes
+2,cold,882ca92d-7af1-4832-b6c9-4af907cb1c6b,1796889022,2026-12-10T22:06:41+08:00,71.90,0.731438,20.954309,404,0.988772,1.071179,1.072502,1.142127,2.42,2557,6.48,5.41,yes
+3,cold,61582e4d-8ff5-4dec-85a7-9a110fc8b352,1796889112,2026-12-10T22:08:18+08:00,78.76,0.717007,20.954202,409,1.006324,1.081822,1.083141,1.152561,1.64,2570,6.83,5.75,yes
+median,-,,,,77.370000,0.731438,20.954309,,1.006324,1.081822,1.083141,1.152561,1.64,,6.48,5.41,-
