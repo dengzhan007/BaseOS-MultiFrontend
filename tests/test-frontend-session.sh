@@ -19,8 +19,9 @@ cp /tmp/baseos-frontend-discovery.src /usr/sbin/baseos-frontend-discovery
 chmod 755 /usr/sbin/frontend-session /usr/sbin/baseos-frontend-compat \
   /usr/sbin/baseos-frontend-discovery
 ln -s /mnt/sdcard /mnt/SDCARD
-mkdir -p /data/boot-pair-v2
+mkdir -p /data/boot-pair-v2 /data/update
 : > /data/boot-pair-v2/complete
+: > /data/update/state
 BOOT_LOG=/mnt/sdcard/baseos-boot.log
 RAM_LOG=/tmp/baseos-boot.log
 EXPANSION_LOG=/data/baseos-boot.log
@@ -38,7 +39,7 @@ cat > /usr/local/bin/sleep <<'EOF'
 echo "$1" >> /tmp/sleep.log
 if [ "$1" = 3600 ]; then
   kill -TERM "$PPID"
-elif [ "$1" = 0.1 ] && [ -f /tmp/gpu-ready-after ]; then
+elif [ "$1" = 0.01 ] && [ -f /tmp/gpu-ready-after ]; then
   if [ "$(wc -l < /tmp/sleep.log)" -ge "$(cat /tmp/gpu-ready-after)" ]; then
     : > /dev/mali0
   fi
@@ -195,7 +196,7 @@ echo 3 > /tmp/gpu-ready-after
 run_session
 [ "$status" -eq 0 ] || { cat /tmp/session-console.log >&2; fail "GPU delayed handoff returned $status"; }
 [ "$(cat /tmp/frontend.log)" = pak ] || fail "pak failed after GPU readiness"
-[ "$(grep -c '^0.1$' /tmp/sleep.log)" -eq 3 ] || fail "GPU wait was not bounded to the expected probe count"
+[ "$(grep -c '^0.01$' /tmp/sleep.log)" -eq 3 ] || fail "GPU wait was not bounded to the expected probe count"
 echo "ok: GPU readiness wait works with the generic adapter"
 
 # Respawn appends diagnostics but records the startup timing only once.
@@ -215,5 +216,17 @@ run_session
 [ "$status" -eq 1 ] || fail "empty-card session should return the no-card idle status"
 grep -q 'no card mounted' "$RAM_LOG" || grep -q 'no frontend on card' "$RAM_LOG" || fail "empty-card state was not logged in the RAM fallback log"
 [ ! -e /mnt/sdcard/Frontends ] || fail "Frontends directory was created without a mounted card"
+# A steady-state boot without an update trial must skip confirmation.
+reset_card
+rm -f /data/update/state
+cat > /mnt/sdcard/launch.sh <<'EOF'
+#!/bin/sh
+echo steady-state > /tmp/frontend.log
+EOF
+run_session
+[ "$status" -eq 0 ] || { cat /tmp/session-console.log >&2; fail "steady-state launch failed"; }
+[ ! -e /tmp/update.log ] || fail "steady-state boot incorrectly confirmed an update"
+echo "ok: steady-state boot skips update confirmation without trial state"
+
 echo "frontend session tests passed"
 TEST
