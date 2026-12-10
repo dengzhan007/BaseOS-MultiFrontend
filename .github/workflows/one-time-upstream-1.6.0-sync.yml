@@ -21,7 +21,7 @@ jobs:
           ref: test/rg34xx-multi-frontend
           fetch-depth: 0
 
-      - name: Three-way merge the audited upstream main
+      - name: Three-way merge and resolve the three reviewed conflicts
         id: merge
         shell: bash
         run: |
@@ -36,44 +36,113 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           if git merge --no-ff --no-edit "$UPSTREAM_SHA"; then
-            git push origin HEAD:refs/heads/test/rg34xx-multi-frontend
-            echo "result=merged" >> "$GITHUB_OUTPUT"
-            echo "Merged upstream $UPSTREAM_SHA into test/rg34xx-multi-frontend." >> "$GITHUB_STEP_SUMMARY"
+            echo "No content conflicts; merge completed directly."
           else
-            mkdir -p merge-conflicts
-            git diff --name-only --diff-filter=U > merge-conflicts/paths.txt
-            git status --short > merge-conflicts/status.txt
-            git diff --cc > merge-conflicts/combined.patch || true
-            while IFS= read -r path; do
-              [[ -n "$path" ]] || continue
-              safe="$(printf '%s' "$path" | tr '/' '_')"
-              git show ":1:$path" > "merge-conflicts/$safe.base" 2>/dev/null || true
-              git show ":2:$path" > "merge-conflicts/$safe.ours" 2>/dev/null || true
-              git show ":3:$path" > "merge-conflicts/$safe.theirs" 2>/dev/null || true
-            done < merge-conflicts/paths.txt
-            {
-              echo "## Upstream merge needs manual conflict resolution"
-              echo
-              echo "Pinned upstream: $UPSTREAM_SHA"
-              echo
-              echo 'Unmerged paths:'
-              sed 's/^/- /' merge-conflicts/paths.txt
-            } >> "$GITHUB_STEP_SUMMARY"
-            git merge --abort
-            echo "result=conflict" >> "$GITHUB_OUTPUT"
+            mkdir -p /tmp/upstream-merge-stages
+            python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import subprocess
+
+          root = Path("/tmp/upstream-merge-stages")
+          paths = {
+              "docs": "docs/06-status-and-lessons.md",
+              "rcs": "overlay/etc/init.d/rcS",
+              "session_test": "tests/test-frontend-session.sh",
+          }
+          for key, path in paths.items():
+              for stage, suffix in ((1, "base"), (2, "ours"), (3, "theirs")):
+                  with (root / f"{key}.{suffix}").open("wb") as out:
+                      subprocess.run(["git", "show", f":{stage}:{path}"], check=True, stdout=out)
+
+          # Documentation: retain RG34XX-specific test evidence, take the
+          # upstream 1.6.0 validation row, and remove the now-resolved RO-root item.
+          doc = (root / "docs.ours").read_text()
+          upstream_doc = (root / "docs.theirs").read_text()
+          upstream_lines = upstream_doc.splitlines()
+          fast_row = next(x for x in upstream_lines if x.startswith("| Fast native loader (1.5.x) |"))
+          v16_row = next(x for x in upstream_lines if x.startswith("| v1.6.0-pre boot optimizations "))
+          doc_lines = doc.splitlines()
+          fast_index = next(i for i, x in enumerate(doc_lines) if x.startswith("| Fast native loader (1.5.x) |"))
+          doc_lines[fast_index] = fast_row
+          if not any(x.startswith("| v1.6.0-pre boot optimizations ") for x in doc_lines):
+              doc_lines.insert(fast_index + 1, v16_row)
+          doc_lines = [x for x in doc_lines if x != "- Make the rootfs read-only after initialization to reduce damage from power loss."]
+          Path(paths["docs"]).write_text("\n".join(doc_lines) + "\n")
+
+          # rcS: use the normal three-way merge everywhere except the one
+          # overlapping USB-storage block. Keep the multi-frontend one-boot
+          # request while using upstream's no-op mkdir guard.
+          proc = subprocess.run(
+              ["git", "merge-file", "-p", str(root / "rcs.ours"),
+               str(root / "rcs.base"), str(root / "rcs.theirs")],
+              text=True, capture_output=True
+          )
+          merged = proc.stdout
+          pattern = re.compile(r'USB_STORAGE_MODE=0\n<<<<<<< .*?\n.*?>>>>>>> .*?\n', re.S)
+          replacement = (
+              'USB_STORAGE_MODE=0\n'
+              'USB_STORAGE_REQUESTED=0\n'
+              '[ ! -e /data/usb-storage-next-boot ] || USB_STORAGE_REQUESTED=1\n'
+              '[ -d /mnt/sdcard ] || /bin/mkdir -p /mnt/sdcard\n'
+              'if { [ "$USB_STORAGE_REQUESTED" -eq 1 ] || [ -e /run/boot-menu-held ] || /usr/sbin/boot-menu-held; } \\\n'
+          )
+          merged, count = pattern.subn(replacement, merged, count=1)
+          if count != 1 or "<<<<<<<" in merged or ">>>>>>>" in merged:
+              raise SystemExit("Could not resolve rcS conflict safely")
+          Path(paths["rcs"]).write_text(merged)
+
+          # The branch intentionally replaced the upstream generic session
+          # test with multi-frontend coverage. Keep that suite, update its GPU
+          # poll interval, and test the upstream update-state confirmation gate.
+          test = (root / "session_test.ours").read_text()
+          test = test.replace('elif [ "$1" = 0.1 ] && [ -f /tmp/gpu-ready-after ]; then',
+                              'elif [ "$1" = 0.01 ] && [ -f /tmp/gpu-ready-after ]; then')
+          test = test.replace("grep -c '^0.1$' /tmp/sleep.log",
+                              "grep -c '^0.01$' /tmp/sleep.log")
+          test = test.replace("mkdir -p /data/boot-pair-v2\n: > /data/boot-pair-v2/complete",
+                              "mkdir -p /data/boot-pair-v2 /data/update\n: > /data/boot-pair-v2/complete\n: > /data/update/state")
+          if 'elif [ "$1" = 0.01 ]' not in test or "grep -c '^0.01$'" not in test or "/data/update/state" not in test:
+              raise SystemExit("Session test transformations did not apply")
+          marker = "echo \"frontend session tests passed\""
+          extra = '''# A steady-state boot without an update trial must skip confirmation.
+          reset_card
+          rm -f /data/update/state
+          cat > /mnt/sdcard/launch.sh <<'EOF'
+          #!/bin/sh
+          echo steady-state > /tmp/frontend.log
+          EOF
+          run_session
+          [ "$status" -eq 0 ] || { cat /tmp/session-console.log >&2; fail "steady-state launch failed"; }
+          [ ! -e /tmp/update.log ] || fail "steady-state boot incorrectly confirmed an update"
+          echo "ok: steady-state boot skips update confirmation without trial state"
+
+          '''
+          if marker not in test:
+              raise SystemExit("Session test end marker not found")
+          test = test.replace(marker, extra + marker)
+          Path(paths["session_test"]).write_text(test)
+          PY
+
+            git add docs/06-status-and-lessons.md overlay/etc/init.d/rcS tests/test-frontend-session.sh
+            if git diff --name-only --diff-filter=U | grep -q .; then
+              echo "Unresolved paths remain after the reviewed resolutions." >&2
+              git diff --name-only --diff-filter=U >&2
+              exit 1
+            fi
+            git diff --check
+            sh -n overlay/etc/init.d/rcS
+            sh -n tests/test-frontend-session.sh
+            git commit --no-edit
           fi
 
-      - name: Upload exact three-way conflict inputs
-        if: steps.merge.outputs.result == 'conflict'
-        uses: actions/upload-artifact@v4
-        with:
-          name: upstream-1.6.0-merge-conflicts
-          path: merge-conflicts/
-          if-no-files-found: error
-          retention-days: 7
+          git push origin HEAD:refs/heads/test/rg34xx-multi-frontend
+          echo "result=merged" >> "$GITHUB_OUTPUT"
+          echo "Merged upstream $UPSTREAM_SHA; resolved the three reviewed files while retaining multi-frontend behavior." >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Dispatch the full RG34XX build after a clean merge
+      - name: Dispatch the full RG34XX build
         if: steps.merge.outputs.result == 'merged'
         uses: actions/github-script@v7
         with:
