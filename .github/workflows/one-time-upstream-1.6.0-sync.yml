@@ -1,0 +1,87 @@
+name: One-time upstream BaseOS 1.6.0 sync
+
+on:
+  push:
+    branches:
+      - test/rg34xx-multi-frontend
+    paths:
+      - .github/workflows/one-time-upstream-1.6.0-sync.yml
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  merge-upstream:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the multi-frontend branch
+        uses: actions/checkout@v4
+        with:
+          ref: test/rg34xx-multi-frontend
+          fetch-depth: 0
+
+      - name: Three-way merge the audited upstream main
+        id: merge
+        shell: bash
+        run: |
+          set -euo pipefail
+          UPSTREAM_SHA=a3ff780d1c3978ed4784b696c7f5f95b7e013abd
+          git remote add upstream https://github.com/pvaibhav/BaseOS.git
+          git fetch upstream main
+          actual="$(git rev-parse FETCH_HEAD)"
+          if [[ "$actual" != "$UPSTREAM_SHA" ]]; then
+            echo "Upstream main moved: expected $UPSTREAM_SHA, got $actual" >&2
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git merge --no-ff --no-edit "$UPSTREAM_SHA"; then
+            git push origin HEAD:refs/heads/test/rg34xx-multi-frontend
+            echo "result=merged" >> "$GITHUB_OUTPUT"
+            echo "Merged upstream $UPSTREAM_SHA into test/rg34xx-multi-frontend." >> "$GITHUB_STEP_SUMMARY"
+          else
+            mkdir -p merge-conflicts
+            git diff --name-only --diff-filter=U > merge-conflicts/paths.txt
+            git status --short > merge-conflicts/status.txt
+            git diff --cc > merge-conflicts/combined.patch || true
+            while IFS= read -r path; do
+              [[ -n "$path" ]] || continue
+              safe="$(printf '%s' "$path" | tr '/' '_')"
+              git show ":1:$path" > "merge-conflicts/$safe.base" 2>/dev/null || true
+              git show ":2:$path" > "merge-conflicts/$safe.ours" 2>/dev/null || true
+              git show ":3:$path" > "merge-conflicts/$safe.theirs" 2>/dev/null || true
+            done < merge-conflicts/paths.txt
+            {
+              echo "## Upstream merge needs manual conflict resolution"
+              echo
+              echo "Pinned upstream: $UPSTREAM_SHA"
+              echo
+              echo 'Unmerged paths:'
+              sed 's/^/- /' merge-conflicts/paths.txt
+            } >> "$GITHUB_STEP_SUMMARY"
+            git merge --abort
+            echo "result=conflict" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload exact three-way conflict inputs
+        if: steps.merge.outputs.result == 'conflict'
+        uses: actions/upload-artifact@v4
+        with:
+          name: upstream-1.6.0-merge-conflicts
+          path: merge-conflicts/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Dispatch the full RG34XX build after a clean merge
+        if: steps.merge.outputs.result == 'merged'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'rg34xx-multi-frontend-test.yml',
+              ref: 'test/rg34xx-multi-frontend'
+            });
+            core.summary.addHeading('Full RG34XX build dispatched').addRaw('The existing test/build workflow was dispatched against the merged branch.').write();
