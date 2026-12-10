@@ -1,0 +1,51 @@
+=== /proc/asound/cards ===
+ 0 [audiocodec     ]: audiocodec - audiocodec
+                      audiocodec
+ 1 [ahubdam        ]: ahubdam - ahubdam
+                      ahubdam
+ 2 [ahubhdmi       ]: ahubhdmi - ahubhdmi
+                      ahubhdmi
+=== /dev/snd ===
+total 0
+crw-------    1 root     root      116,   0 Dec 10 08:23 [1;35mcontrolC0[m
+crw-------    1 root     root      116,  32 Dec 10 08:23 [1;35mcontrolC1[m
+crw-------    1 root     root      116,  64 Dec 10 08:23 [1;35mcontrolC2[m
+crw-------    1 root     root      116,  16 Dec 10 08:23 [1;35mpcmC0D0p[m
+crw-------    1 root     root      116,  80 Dec 10 08:23 [1;35mpcmC2D0p[m
+crw-------    1 root     root      116,   1 Jan  1  1970 [1;35mseq[m
+crw-------    1 root     root      116,  33 Jan  1  1970 [1;35mtimer[m
+=== pcm list ===
+00-00: soc@03000000:codec_plat-sunxi-snd-codec sunxi-snd-codec-0 :  : playback 1
+01-00: 5097000.ahub_dam_plat-snd-soc-dummy-dai snd-soc-dummy-dai-0 : 
+02-00: ahub_plat-soc@03000000:hdmi_codec soc@03000000:hdmi_codec-0 :  : playback 1
+=== amixer (if present) ===
+Simple mixer control 'LINEOUT',0
+  Capabilities: pswitch pswitch-joined
+  Playback channels: Mono
+  Mono: Playback [off]
+Simple mixer control 'OutputL Mixer DACL',0
+  Capabilities: pswitch pswitch-joined
+  Playback channels: Mono
+  Mono: Playback [off]
+Simple mixer control 'OutputL Mixer DACR',0
+  Capabilities: pswitch pswitch-joined
+  Playback channels: Mono
+  Mono: Playback [off]
+Simple mixer control 'OutputR Mixer DACL',0
+  Capabilities: pswitch pswitch-joined
+  Playback channels: Mono
+  Mono: Playback [off]
+Simple mixer control 'OutputR Mixer DACR',0
+  Capabilities: pswitch pswitch-joined
+  Playback channels: Mono
+  Mono: Playback [off]
+Simple mixer control 'SPK',0
+  Capabilities: pswitch pswitch-joined
+  Playback channels: Mono
+  Mono: Playback [off]
+Simple mixer control 'digital volume',0
+  Capabilities: volume volume-joined
+  Playback channels: Mono
+  Capture channels: Mono
+  Limits: 0 - 63
+  Mono: 63 [100%]

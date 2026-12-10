@@ -1,0 +1,46 @@
+--- /run/boot-trace
+8.21 first-frame
+
+--- /run/boot-first-frame
+8.21
+
+--- /run/boot-frontend-exec
+6.37
+
+--- /run/boot-clock-handoff
+6.37 1.448 6.372 7.820
+
+--- /run/baseos.conf
+hostname=rg34xx
+mdns=true
+headphone_pop_fix=false
+frontend_id=linkslot-0.0.1--default
+
+--- /run/baseos-config-target
+/mnt/sdcard/baseos.conf
+
+--- /run/boot-first-frame
+8.21
+
+--- /run slot/state files
+-rw-r--r--    1 root     root            24 Dec 10 08:23 baseos-config-target
+-rw-r--r--    1 root     root             0 Dec 10 08:24 baseos-diag-boot
+-rw-r--r--    1 root     root             0 Dec 10 08:24 baseos-diag.lock
+-rw-r--r--    1 root     root          1258 Dec 10 08:24 baseos-frontend-catalog
+-rw-r--r--    1 root     root             0 Dec 10 08:23 baseos-frontend-selector-boot-checked
+-rw-------    1 root     root             0 Dec 10 08:23 baseos-native-health.lock
+-rw-r--r--    1 root     root            86 Dec 10 08:23 baseos.conf
+-rw-r--r--    1 root     root            23 Dec 10 08:24 boot-clock-handoff
+-rw-r--r--    1 root     root             5 Dec 10 08:24 boot-first-frame
+-rw-r--r--    1 root     root             5 Dec 10 08:24 boot-frontend-exec
+-rw-r--r--    1 root     root            17 Dec 10 08:24 boot-trace
+-rw-r--r--    1 root     root             5 Dec 10 08:24 slot-led.pid
+-rw-r--r--    1 root     root             6 Dec 10 08:25 slot-led.state
+-rw-r--r--    1 root     root             5 Dec 10 08:24 slot-lid.pid
+-rw-r--r--    1 root     root            23 Dec 10 08:24 slot-zh-ready.2462
+--- /tmp slot dirs
+total 4
+drwxrwxrwt    3 root     root            80 Dec 10 08:24 .
+drwxr-xr-x   15 root     root          4096 Dec 10 05:14 ..
+-rw-r--r--    1 root     root             0 Dec 10 08:24 linkslot-0.0.1--default.log
+drwxr-xr-x    2 root     root            40 Dec 10 08:24 slot-boot-resource

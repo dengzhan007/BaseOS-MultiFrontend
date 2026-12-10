@@ -1,0 +1,27 @@
+Upgrade: 1.5.3 -> 1.6.0 (RG34XX BaseOS, stock TF card)
+Source of pre-upgrade values: reports/rg34xx-boot-baseline-20261210-2210/ (three cold boots, 2026-12-10 22:04-22:08)
+
+PRE-UPGRADE (measured, 1.5.3)
+  os-release      PRETTY_NAME="Base OS 1.5.3 (h700)"  VERSION_ID=1.5.3
+  kernel          Linux rg34xx 4.9.170 #19 SMP PREEMPT Tue May 26 13:58:08 CST 2026 aarch64
+  cmdline root    root=/dev/mmcblk0p5 rootwait quiet splash init=/init bootreason=button
+  slot            NOT CAPTURED in the 1.5.3 baseline (no gptslot/baseos-update read was taken)
+  boot_id         9d30645a / 882ca92d / 61582e4d (three distinct boots)
+  medians         rootfs_mounted=1.081822  init_started=1.083141  rootfs_remounted=1.152561
+                  frontend_session_start=1.64  linkslot_start=6.48
+  dmesg           first retained 0.717-0.767 s (ring buffer already wrapped)
+
+AFTER (measured, 1.6.0)
+  os-release      PRETTY_NAME="Base OS 1.6.0 (h700)"  VERSION_ID=1.6.0
+  update status   version: 1.6.0 (3a6ded9) / slot: A (active LBA 434176, inactive LBA 1482752)
+                  trial: none (committed) / payload: none on the card
+  history tail    ... c1206759 1.5.3 05c39a7  ->  ac3822da 1.6.0 3a6ded9
+  3a6ded9         equals head of test/rg34xx-multi-frontend at the time of the upgrade
+
+SLOT NOTE
+  The card carries two identically sized rootfs slots (1,048,576 sectors = 512 MiB each),
+  slot A at LBA 434176 and slot B at LBA 1482752. An update writes the inactive slot and
+  flips the GPT on reboot. Because the 1.6.0 update flipped into A and A is active now,
+  the pre-upgrade active slot was B. That is inferred from the documented A/B mechanism
+  and the current geometry; the 1.5.3 baseline did not record the slot number, so this
+  specific claim is NOT a pre-upgrade measurement.

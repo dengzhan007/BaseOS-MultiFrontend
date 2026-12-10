@@ -1,0 +1,12 @@
+boot_index=2
+boot_kind=cold
+collected_at_local=2026-12-10T22:38:21+08:00
+collected_at_utc=2026-12-10T14:38:30+00:00
+device_serial=2c00107411818711bd2
+boot_id=da1386ba-1285-4c5a-9f02-118793f117a8
+btime_epoch=1796890918
+uptime_seconds_at_collect=77.00
+first_retained_dmesg_seconds=0.716873
+boot_frontend_exec_s=4.94
+boot_first_frame_s=6.78
+note=1.6.0 cold boot #2 (power-off -> power-on)

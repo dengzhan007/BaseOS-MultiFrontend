@@ -1,0 +1,7 @@
+/sys/block/mmcblk0/mmcblk0p1 PARTN=1 PARTNAME=special 
+/sys/block/mmcblk0/mmcblk0p2 PARTN=2 PARTNAME=boot-resource 
+/sys/block/mmcblk0/mmcblk0p3 PARTN=3 PARTNAME=env 
+/sys/block/mmcblk0/mmcblk0p4 PARTN=4 PARTNAME=boot 
+/sys/block/mmcblk0/mmcblk0p5 PARTN=5 PARTNAME=rootfs 
+/sys/block/mmcblk0/mmcblk0p6 PARTN=6 PARTNAME=UDISK 
+/sys/block/mmcblk0/mmcblk0p7 PARTN=7 PARTNAME=primary 

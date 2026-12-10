@@ -1,0 +1,2 @@
+=== manifest/payload on card ===
+(none above = no payload present)

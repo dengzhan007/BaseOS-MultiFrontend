@@ -1,0 +1,11 @@
+frontend_session_pid=1304
+--- cmdline
+/bin/sh /sbin/frontend-session 
+--- stat
+1304 (frontend-sessio) S 1 1304 1304 0 -1 4210688 436 62411 0 3 0 2 32 27 20 0 1 0 147 1429504 214 18446744073709551615 4194304 5287240 549733056448 0 0 0 0 4 65538 1 0 0 17 2 0 0 0 0 0 5362384 5374769 283664384 549733060204 549733060235 549733060235 549733060577 0
+--- children
+2469 starttime=494 /bin/sh /mnt/sdcard/System/linkSlot/shell/launch.sh 
+--- linkslot UI process
+2538 starttime=502 1369 375 0 /lib/ld-linux-aarch64.so.1 /mnt/sdcard/System/linkSlot/bin/linkslot 
+--- clock ticks per second
+100

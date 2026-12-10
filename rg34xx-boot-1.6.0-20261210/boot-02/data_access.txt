@@ -1,0 +1,144 @@
+=== /data ===
+baseos-ui-language
+bluealsa
+bluetooth
+boot-native-v1
+boot-pair-v2
+charger-off-stamp
+dropbear
+local
+lost+found
+machine-id
+random-seed
+rcK-trace.log
+spruce_shutdown.log
+timezone
+update
+usb-mux
+usb-mux.log
+entries=17
+=== /data mount ===
+/dev/mmcblk0p6 /data ext4 rw,noatime,data=ordered 0 0
+=== frontend data card (/mnt/sdcard) ===
+AGS-SH~1.LOG
+Alarms
+Android
+Audiobooks
+Bezels
+Bios
+Bootlogos
+Cache
+Cartridge
+Cheats
+Collections
+Config
+DCIM
+Documents
+Download
+FSCK0000.REC
+FSCK0001.REC
+FSCK0002.REC
+FSCK0003.REC
+FSCK0021.REC
+Frontends
+Games
+Guides
+Info
+LOST.DIR
+Labels
+Logs
+Movies
+Music
+Notifications
+Overlay
+Overlays
+Pictures
+Podcasts
+README.txt
+Recordings
+Ringtones
+Roms
+SYSTEM
+Saves
+Shaders
+States
+System Volume Information
+Tools
+Wallpapers
+baseos-boot.log
+baseos.conf
+linkSlot
+zz-test.txt
+entries=49
+=== Games ===
+ARCADE
+FC
+GB
+GBA
+GBAV
+GBC
+MD
+NDS
+NDSI
+NEOGEO
+PCE
+PS
+entries=15
+=== Roms ===
+ARCADE
+FC
+GB
+GBA
+GBAV
+GBC
+MD
+NDS
+NDSI
+NEOGEO
+PCE
+PS
+entries=15
+=== Saves ===
+ARCADE
+FC
+FSCK0000.000
+GB
+GBA
+GBAV
+GBC
+MD
+NEOGEO
+PCE
+PS1
+SFC
+entries=24
+=== Config ===
+recents.txt
+slot.state
+entries=2
+=== Bios ===
+FC
+GBA
+entries=2
+=== Cheats ===
+FC
+GB
+GBA
+GBAV
+GBC
+entries=5
+=== Collections ===
+collections.json
+entries=1
+=== frontend config (.baseos) ===
+[1;34mcompat[m
+[1;34mcompat-disabled[m
+[1;32mcompat.scan-state[m
+[1;34mfrontend-paths[m
+[1;34minstances[m
+[1;34mpayload[m
+[1;34mshared[m
+
+profile_api=1
+display_name=linkslot-0.0.1
+priority=100

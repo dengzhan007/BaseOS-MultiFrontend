@@ -1,0 +1,34 @@
+== host ==
+os=Windows (host kernel build 10.0.26300; exact edition not queried — registry access blocked by policy)
+hostname=DESKTOP-ASI6M21
+collected_by=WorkBuddy agent (read-only adb shell)
+adb_version=Android Debug Bridge version 1.0.41 Version 34.0.4-10411341 Installed as C:\Users\zhan\AppData\Local\Android\Sdk\platform-tools\adb.exe Running on Windows 10.0.26300
+python=Python 3.13.14
+
+== device ==
+serial=2c00107411818711bd2
+uname=Linux rg34xx 4.9.170 #19 SMP PREEMPT Tue May 26 13:58:08 CST 2026 aarch64 Linux
+os_release=NAME="Base OS"|ID=baseos|VERSION_ID=1.6.0|PRETTY_NAME="Base OS 1.6.0 (h700)"|
+baseos_update_version=1.6.0 (3a6ded9)
+slot_state=SLOT_ACTIVE=A|SLOT_BASE=434176|SLOT_SECTORS=1048576|SLOT_ACTIVE_START=434176|SLOT_INACTIVE_START=1482752
+slot_trial=none (committed)
+slot_payload=none on the card
+cmdline=earlyprintk=sunxi-uart,0x05000000 initcall_debug=0 console=ttyS0,115200 loglevel=4 root=/dev/mmcblk0p5 rootwait quiet splash init=/init partitions=special@mmcblk0p1:boot-resource@mmcblk0p2:env@mmcblk0p3:boot@mmcblk0p4:rootfs@mmcblk0p5:appfs@mmcblk0p6:UDISK@mmcblk0p7 cma=64M snum=2c00107411818711bd2 mac_addr= wifi_mac= bt_mac= selinux=0 specialstr= gpt=1 androidboot.mode=normal androidboot.serialno=2c00107411818711bd2 androidboot.hardware=sun50iw9p1 boot_type=1 androidboot.boot_type=1 androidboot.secure_os_exist=0 gpt=1 uboot_message=2018.05(05/26/2026-13:55:09) disp_reserve=1382400,0x7bf24800 bootreason=button lcd_type=old loglevel=1 rcupdate.rcu_expedited=1 rcupdate.rcu_normal_after_boot=1
+cpus=4
+model=
+governor_cpu0=performance
+
+== rootfs mount state (1.6.0) ==
+root_mount=/dev/root / ext4 ro,relatime,data=ordered 0 0
+root_mount_1_5_3=/dev/root / ext4 rw,noatime,nodiratime,nobarrier,noauto_da_alloc,data=ordered 0 0
+root_remount_line=absent in 1.6.0 dmesg (no "EXT4-fs (mmcblk0p5): re-mounted" line; root stays read-only)
+writable_layers=/run (tmpfs 32M), /var (tmpfs 64M), /tmp (tmpfs 262M), /data (ext4 mmcblk0p6 rw), /mnt/sdcard (vfat mmcblk0p7 rw)
+
+== method ==
+transport=adb shell (device is root, id -u = 0)
+read_only_commands=cat /proc/*, /etc/os-release, dmesg, ps, ls, pgrep, awk on /proc, /usr/sbin/gptslot geometry, /usr/sbin/baseos-update status
+device_writes=none
+reboots_initiated_by_agent=none (user performed 3 physical power cycles)
+collection_rule=collect once per boot, after uptime >= 60 s
+timestamp_base=kernel monotonic (dmesg [seconds]); process starts from /proc/PID/stat field 22 / CLK_TCK(100); 1.6.0 /run boot markers are seconds since kernel start
+msys_note=Git Bash arg rewriting disabled (MSYS_NO_PATHCONV=1, MSYS2_ARG_CONV_EXCL='*') so on-device absolute paths reach the device unmodified

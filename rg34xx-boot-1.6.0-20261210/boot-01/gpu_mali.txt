@@ -1,0 +1,32 @@
+=== /dev/mali0 ===
+crw-rw-rw-    1 root     root       10,  49 Dec 10 08:19 [1;35m/dev/mali0[m
+=== lsmod mali ===
+mali_kbase            512000  3 
+=== sysfs misc/mali0 ===
+lrwxrwxrwx    1 root     root             0 Dec 10 08:20 [1;36m/sys/class/misc/mali0[m -> [1;34m../../devices/platform/gpu/misc/mali0[m
+dev=10:49
+uevent=MAJOR=10
+=== platform gpu tree ===
+[0;0mcore_mask[m               [0;0mjs_timeouts[m             [0;0mpm_poweroff[m
+[1;34mdevfreq[m                 [0;0mlp_mem_pool_max_size[m    [1;34mpower[m
+[1;36mdriver[m                  [0;0mlp_mem_pool_size[m        [0;0mpower_policy[m
+[0;0mdriver_override[m         [0;0mmem_pool_max_size[m       [0;0mreset_timeout[m
+[0;0mdvfs_period[m             [0;0mmem_pool_size[m           [1;34mscenectrl[m
+[0;0mgpuinfo[m                 [1;34mmisc[m                    [0;0msoft_job_timeout[m
+[0;0mjs_ctx_scheduling_mode[m  [0;0mmodalias[m                [1;36msubsystem[m
+[0;0mjs_scheduling_period[m    [1;36mof_node[m                 [0;0muevent[m
+[0;0mdev[m        [1;36mdevice[m     [1;34mpower[m      [1;36msubsystem[m  [0;0muevent[m
+=== gpu related dmesg ===
+[    1.247645] mali_kbase: loading out-of-tree module taints kernel.
+[    1.262198] mali gpu: Regulators probed: 0
+[    1.262274] mali gpu: Clocks probed: 2
+[    1.262881] mali gpu: [960mv-648MHz] bak[950mv-600MHz] inde_power:0 idle:1 dvfs:1
+[    1.263019] mali gpu: GPU identified as 0x3 arch 7.0.9 r0p0 status 0
+[    1.263283] mali gpu: No memory group manager is configured
+[    1.263953] mali gpu: Using configured power model mali-simple-power-model, and fallback mali-simple-power-model
+[    1.264646] mali gpu: Probed as mali0
+[    1.283726] Error reading temperature for gpu thermal zone: -11
+[    1.503813] Error reading temperature for gpu thermal zone: -11
+[    1.723772] Error reading temperature for gpu thermal zone: -11
+=== drm/fb ===
+[1;36mfb0[m

@@ -1,0 +1,1 @@
+# /proc/bootconfig ABSENT on this kernel (Linux 4.9, no bootconfig support)

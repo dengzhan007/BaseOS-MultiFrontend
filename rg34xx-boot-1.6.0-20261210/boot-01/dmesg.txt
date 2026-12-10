@@ -1,0 +1,409 @@
+[    0.706917] usbcore: registered new interface driver ums-cypress
+[    0.706971] usbcore: registered new interface driver ums-datafab
+[    0.707025] usbcore: registered new interface driver ums_eneub6250
+[    0.707080] usbcore: registered new interface driver ums-freecom
+[    0.707138] usbcore: registered new interface driver ums-isd200
+[    0.707192] usbcore: registered new interface driver ums-jumpshot
+[    0.707248] usbcore: registered new interface driver ums-karma
+[    0.707308] usbcore: registered new interface driver ums-onetouch
+[    0.707379] usbcore: registered new interface driver ums-realtek
+[    0.707434] usbcore: registered new interface driver ums-sddr09
+[    0.707488] usbcore: registered new interface driver ums-sddr55
+[    0.707542] usbcore: registered new interface driver ums-usbat
+[    0.707582] usb_serial_number:20080411
+[    0.708010] usbcore: registered new interface driver xpad
+[    0.715880] input: axp2202-pek as /devices/platform/soc/twi5/i2c-5/5-0034/axp2101-pek.0/input/input0
+[    0.719994] rtc-pcf8563 5-0051: rtc core: registered rtc-pcf8563 as rtc0
+[    0.721025] sunxi-rtc rtc: rtc core: registered sunxi-rtc as rtc1
+[    0.721085] sunxi-rtc rtc: RTC enabled
+[    0.721411] i2c /dev entries driver
+[    0.721840] sunxi cedar version 0.1
+[    0.721925] VE: install start!!!
+[    0.721925] 
+[    0.721990] cedar_ve: cedar-ve the get irq is 277
+[    0.722311] VE: get debugfs_mpp_root is NULL, please check mpp
+[    0.722311] 
+[    0.722316] VE: sunxi ve debug register driver failed!
+[    0.722316] 
+[    0.725913] axp2202_usb_power: axp2202-acin device is not configed, not use vbus-det
+[    0.725913] 
+[    0.738492] axp2202_battery: radio:100
+[    0.738492] 
+[    0.738795] axp2202_battery: 
+[    0.738795] 
+[    0.738795] bat_vol:4079
+[    0.738795] 
+[    0.738795] 
+[    0.739420] thermal thermal_zone4: power_allocator: sustainable_power will be estimated
+[    0.761166] device-mapper: uevent: version 1.0.3
+[    0.761641] device-mapper: ioctl: 4.35.0-ioctl (2016-06-23) initialised: dm-devel@redhat.com
+[    0.761781] Bluetooth: HCI UART driver ver 2.3
+[    0.761790] Bluetooth: HCI UART protocol H4 registered
+[    0.761796] Bluetooth: HCI UART protocol LL registered
+[    0.761802] Bluetooth: HCI UART protocol Three-wire (H5) registered
+[    0.766313] sun50iw9p1-pinctrl pio: expect_func as:uart0_jtag, but muxsel(3) is func:jtag
+[    0.766330] sun50iw9p1-pinctrl pio: expect_func as:uart0_jtag, but muxsel(3) is func:jtag
+[    0.766345] sun50iw9p1-pinctrl pio: expect_func as:uart0_jtag, but muxsel(3) is func:uart0
+[    0.766360] sun50iw9p1-pinctrl pio: expect_func as:uart0_jtag, but muxsel(3) is func:jtag
+[    0.766375] sun50iw9p1-pinctrl pio: expect_func as:uart0_jtag, but muxsel(3) is func:uart0
+[    0.766390] sun50iw9p1-pinctrl pio: expect_func as:uart0_jtag, but muxsel(3) is func:jtag
+[    0.766755] sunxi-mmc sdc0: SD/MMC/SDIO Host Controller Driver(v3.35 2019-12-11 14:29)
+[    0.766821] sunxi-mmc sdc0: ***ctl-spec-caps*** 608
+[    0.766994] sunxi-mmc sdc0: No vmmc regulator found
+[    0.767001] sunxi-mmc sdc0: No vqmmc regulator found
+[    0.767008] sunxi-mmc sdc0: No vdmmc regulator found
+[    0.767015] sunxi-mmc sdc0: No vd33sw regulator found
+[    0.767022] sunxi-mmc sdc0: No vd18sw regulator found
+[    0.767029] sunxi-mmc sdc0: No vq33sw regulator found
+[    0.767036] sunxi-mmc sdc0: No vq18sw regulator found
+[    0.767471] sunxi-mmc sdc0: set host busy
+[    0.767545] mmc:failed to get gpios
+[    0.767780] sunxi-mmc sdc0: sdc set ios:clk 0Hz bm PP pm UP vdd 21 width 1 timing LEGACY(SDR12) dt B
+[    0.793801] sunxi-mmc sdc0: sdc set ios:clk 400000Hz bm PP pm ON vdd 21 width 1 timing LEGACY(SDR12) dt B
+[    0.823767] sunxi-mmc sdc0: detmode:alway in(non removable)
+[    0.823788] sunxi-mmc sdc0: sdc set ios:clk 400000Hz bm PP pm ON vdd 21 width 1 timing LEGACY(SDR12) dt B
+[    0.826240] sunxi-mmc sdc0: sdc set ios:clk 400000Hz bm PP pm ON vdd 21 width 1 timing LEGACY(SDR12) dt B
+[    0.827494] sunxi-mmc sdc2: SD/MMC/SDIO Host Controller Driver(v3.35 2019-12-11 14:29)
+[    0.827555] sunxi-mmc sdc2: ***ctl-spec-caps*** 608
+[    0.827829] sunxi-mmc sdc2: No vmmc regulator found
+[    0.827836] sunxi-mmc sdc2: No vdmmc regulator found
+[    0.827843] sunxi-mmc sdc2: No vd33sw regulator found
+[    0.827850] sunxi-mmc sdc2: No vd18sw regulator found
+[    0.827857] sunxi-mmc sdc2: No vq33sw regulator found
+[    0.827864] sunxi-mmc sdc2: No vq18sw regulator found
+[    0.828250] mmc0: mmc_sd_init_card() debug
+[    0.828262] sunxi-mmc sdc0: sdc set ios:clk 400000Hz bm PP pm ON vdd 21 width 1 timing LEGACY(SDR12) dt B
+[    0.829567] sunxi-mmc sdc2: set host busy
+[    0.829630] sunxi-mmc sdc2: Got CD GPIO
+[    0.830704] sunxi-mmc sdc0: sdc set ios:clk 400000Hz bm PP pm ON vdd 21 width 1 timing LEGACY(SDR12) dt B
+[    0.832054] sunxi-mmc sdc2: sdc set ios:clk 0Hz bm PP pm UP vdd 21 width 1 timing LEGACY(SDR12) dt B
+[    0.853848] sunxi-mmc sdc2: sdc set ios:clk 400000Hz bm PP pm ON vdd 21 width 1 timing LEGACY(SDR12) dt B
+[    0.860973] mmc0: host does not support reading read-only switch, assuming write-enable
+[    0.862700] sunxi-mmc sdc0: sdc set ios:clk 400000Hz bm PP pm ON vdd 21 width 1 timing SD-HS(SDR25) dt B
+[    0.862764] sunxi-mmc sdc0: sdc set ios:clk 50000000Hz bm PP pm ON vdd 21 width 1 timing SD-HS(SDR25) dt B
+[    0.862909] sunxi-mmc sdc0: sdc set ios:clk 50000000Hz bm PP pm ON vdd 21 width 4 timing SD-HS(SDR25) dt B
+[    0.862995] mmc0: new high speed SDHC card at address 1234
+[    0.863690] mmcblk0: mmc0:1234 SA16G 14.5 GiB 
+[    0.866045]  mmcblk0: p1 p2 p3 p4 p5 p6 p7
+[    0.883857] sunxi-mmc sdc2: detmode:gpio polling
+[    0.884446] sunxi-mmc sdc1: SD/MMC/SDIO Host Controller Driver(v3.35 2019-12-11 14:29)
+[    0.884517] sunxi-mmc sdc1: ***ctl-spec-caps*** 8
+[    0.884679] sunxi-mmc sdc1: No vmmc regulator found
+[    0.884686] sunxi-mmc sdc1: No vqmmc regulator found
+[    0.884693] sunxi-mmc sdc1: No vdmmc regulator found
+[    0.884700] sunxi-mmc sdc1: No vd33sw regulator found
+[    0.884707] sunxi-mmc sdc1: No vd18sw regulator found
+[    0.884714] sunxi-mmc sdc1: No vq33sw regulator found
+[    0.884721] sunxi-mmc sdc1: No vq18sw regulator found
+[    0.884991] sunxi-mmc sdc2: sdc set ios:clk 0Hz bm PP pm OFF vdd 0 width 1 timing LEGACY(SDR12) dt B
+[    0.885362] sunxi-mmc sdc1: set host busy
+[    0.885446] mmc:failed to get gpios
+[    0.885660] sunxi-mmc sdc1: sdc set ios:clk 0Hz bm PP pm UP vdd 21 width 1 timing LEGACY(SDR12) dt B
+[    0.913742] sunxi-mmc sdc1: sdc set ios:clk 400000Hz bm PP pm ON vdd 21 width 1 timing LEGACY(SDR12) dt B
+[    0.943741] sunxi-mmc sdc1: detmode:manually by software
+[    0.944620] hidraw: raw HID events driver (C) Jiri Kosina
+[    0.949175] usbcore: registered new interface driver usbhid
+[    0.949182] usbhid: USB HID core driver
+[    0.949552] ashmem: initialized
+[    0.951412] optee: probing for conduit method from DT.
+[    0.951423] optee: api uid mismatch
+[    0.953030] pktgen: Packet Generator for packet performance testing. Version: 2.75
+[    0.964012] u32 classifier
+[    0.964017]     Actions configured
+[    0.964028] Netfilter messages via NETLINK v0.30.
+[    0.964050] nfnl_acct: registering with nfnetlink.
+[    0.964348] nf_conntrack version 0.5.0 (8192 buckets, 32768 max)
+[    0.964590] ctnetlink v0.93: registering with nfnetlink.
+[    0.965120] xt_time: kernel timezone is -0000
+[    0.965245] ipip: IPv4 and MPLS over IPv4 tunneling driver
+[    0.965913] gre: GRE over IPv4 demultiplexor driver
+[    0.965920] ip_gre: GRE over IPv4 tunneling driver
+[    0.967015] IPv4 over IPsec tunneling driver
+[    0.967775] ip_tables: (C) 2000-2006 Netfilter Core Team
+[    0.968033] arp_tables: arp_tables: (C) 2002 David S. Miller
+[    0.968095] Initializing XFRM netlink socket
+[    0.968118] IPsec XFRM device driver
+[    0.968916] NET: Registered protocol family 10
+[    0.970551] mip6: Mobile IPv6
+[    0.970581] ip6_tables: (C) 2000-2006 Netfilter Core Team
+[    0.971657] sit: IPv6, IPv4 and MPLS over IPv4 tunneling driver
+[    0.972943] NET: Registered protocol family 17
+[    0.972971] NET: Registered protocol family 15
+[    0.973071] Bluetooth: RFCOMM TTY layer initialized
+[    0.973088] Bluetooth: RFCOMM socket layer initialized
+[    0.973115] Bluetooth: RFCOMM ver 1.11
+[    0.973130] Bluetooth: HIDP (Human Interface Emulation) ver 1.2
+[    0.973145] Bluetooth: HIDP socket layer initialized
+[    0.973177] l2tp_core: L2TP core driver, V2.0
+[    0.973193] l2tp_ppp: PPPoL2TP kernel driver, V2.0
+[    0.973829] Registered cp15_barrier emulation handler
+[    0.973842] Registered setend emulation handler
+[    0.974682] registered taskstats version 1
+[    0.975355] HDMI 2.0 driver init start!
+[    0.975367] boot_hdmi=false
+[    0.976086] Can not find the node of esm
+[    0.976098] ERROR: pinctrl_get for HDMI2.0 DDC fail
+[    0.976185] Get hdmi_power0:vcc-hdmi
+[    0.976232] 6000000.hdmi supply vcc-hdmi not found, using dummy regulator
+[    0.976298] Get hdmi_power1:vdd-hdmi
+[    0.976323] 6000000.hdmi supply vdd-hdmi not found, using dummy regulator
+[    0.977785] hdmi_cec_init
+[    0.978539] HDMI2.0 module init end
+[    0.989437] sunxi-thermal 5070400.thermal_sensor: avcc is not calibrated
+[    0.991944] core: _opp_supported_by_regulators: OPP minuV: 0 maxuV: 0, not supported by regulator
+[    0.991955] cpu cpu0: _opp_add: OPP not supported by regulators (600000000)
+[    0.992225] core: _opp_supported_by_regulators: OPP minuV: 0 maxuV: 0, not supported by regulator
+[    0.992233] cpu cpu0: _opp_add: OPP not supported by regulators (792000000)
+[    0.992613] core: _opp_supported_by_regulators: OPP minuV: 0 maxuV: 0, not supported by regulator
+[    0.992622] cpu cpu0: _opp_add: OPP not supported by regulators (1032000000)
+[    0.993010] core: _opp_supported_by_regulators: OPP minuV: 0 maxuV: 0, not supported by regulator
+[    0.993019] cpu cpu0: _opp_add: OPP not supported by regulators (1296000000)
+[    0.993294] core: _opp_supported_by_regulators: OPP minuV: 0 maxuV: 0, not supported by regulator
+[    0.993302] cpu cpu0: _opp_add: OPP not supported by regulators (1344000000)
+[    0.993610] cpu cpu1: opp_list_debug_create_link: Failed to create link
+[    0.993619] cpu cpu1: _add_opp_dev: Failed to register opp debugfs (-12)
+[    0.993655] cpu cpu2: opp_list_debug_create_link: Failed to create link
+[    0.993663] cpu cpu2: _add_opp_dev: Failed to register opp debugfs (-12)
+[    0.993740] cpu cpu3: opp_list_debug_create_link: Failed to create link
+[    0.993749] cpu cpu3: _add_opp_dev: Failed to register opp debugfs (-12)
+[    0.995685] get id is fail, 84
+[    0.996800] input: ANBERNIC-keys as /devices/platform/soc/soc@03000000:gpio_keys/input/input1
+[    0.997667] input: dierct-keys-polled as /devices/platform/dierct-keys-polled/input/input2
+[    1.042052] rtc-pcf8563 5-0051: setting system clock to 2026-12-10 08:19:17 UTC (1796890757)
+[    1.043479] [sound  402][CODEC-HDMI sunxi_codec_dev_probe] register codec-hdmi success
+[    1.044324] [asoc_simple_probe, 432]
+[    1.045051] sunxi-snd-mach soc@03000000:codec_mach: sunxi-snd-codec <-> soc@03000000:codec_plat mapping ok
+[    1.045819] [asoc_simple_probe, 432]
+[    1.046083] sunxi-snd-mach soc@03000000:ahub_dam_mach: snd-soc-dummy-dai <-> 5097000.ahub_dam_plat mapping ok
+[    1.046403] [asoc_simple_probe, 432]
+[    1.046509] [asoc_simple_probe, 432]
+[    1.047130] sunxi-snd-mach soc@03000000:ahub1_mach: soc@03000000:hdmi_codec <-> soc@03000000:ahub1_plat mapping ok
+[    1.048089] [asoc_simple_probe, 432]
+[    1.048456] axp2202-dcdc4: disabling
+[    1.048901] ALSA device list:
+[    1.048905]   #0: audiocodec
+[    1.048909]   #1: ahubdam
+[    1.048912]   #2: ahubhdmi
+[    1.050516] EXT4-fs (mmcblk0p5): couldn't mount as ext3 due to feature incompatibilities
+[    1.059515] EXT4-fs (mmcblk0p5): mounted filesystem with ordered data mode. Opts: (null)
+[    1.059543] VFS: Mounted root (ext4 filesystem) readonly on device 179:5.
+[    1.060826] Freeing unused kernel memory: 2688K
+[    1.247645] mali_kbase: loading out-of-tree module taints kernel.
+[    1.262198] mali gpu: Regulators probed: 0
+[    1.262274] mali gpu: Clocks probed: 2
+[    1.262881] mali gpu: [960mv-648MHz] bak[950mv-600MHz] inde_power:0 idle:1 dvfs:1
+[    1.263019] mali gpu: GPU identified as 0x3 arch 7.0.9 r0p0 status 0
+[    1.263283] mali gpu: No memory group manager is configured
+[    1.263953] mali gpu: Using configured power model mali-simple-power-model, and fallback mali-simple-power-model
+[    1.264646] mali gpu: Probed as mali0
+[    1.265306] [asoc_simple_probe, 432]
+[    1.283726] Error reading temperature for gpu thermal zone: -11
+[    1.503813] Error reading temperature for gpu thermal zone: -11
+[    1.723772] Error reading temperature for gpu thermal zone: -11
+[    1.943036] sunxi-mmc sdc1: sdc set ios:clk 400000Hz bm PP pm ON vdd 21 width 1 timing LEGACY(SDR12) dt B
+[    1.945531] sunxi-mmc sdc1: sdc set ios:clk 400000Hz bm PP pm ON vdd 21 width 1 timing LEGACY(SDR12) dt B
+[    1.946885] sunxi-mmc sdc1: smc 2 p1 err, cmd 5, RE !!
+[    1.946915] sunxi-mmc sdc1: no support for card's volts
+[    1.946922] mmc2: error -22 whilst initialising SDIO card
+[    1.946931] sunxi-mmc sdc1: sdc set ios:clk 0Hz bm PP pm OFF vdd 0 width 1 timing LEGACY(SDR12) dt B
+[    1.959228] --allen--<set_my_work_lowpwr_led> 11111 my_led_status=0 
+[    2.134525] EXT4-fs (mmcblk0p6): mounted filesystem with ordered data mode. Opts: (null)
+[    2.246197] get ehci1-controller, regulator_io is no nocare
+[    2.246205] get ehci1-controller wakeup-source is fail.
+[    2.246317] sunxi ehci1-controller don't init wakeup source
+[    2.246354] [sunxi-ehci1]: probe, pdev->name: 5200000.ehci1-controller, sunxi_ehci: 0xffffff800919a568, 0x:ffffff8009f48000, irq_no:163
+[    2.246396] 5200000.ehci1-controller supply drvvbus not found, using dummy regulator
+[    2.246510] sunxi-ehci 5200000.ehci1-controller: SW USB2.0 'Enhanced' Host Controller (EHCI) Driver
+[    2.246532] sunxi-ehci 5200000.ehci1-controller: new USB bus registered, assigned bus number 2
+[    2.247075] sunxi-ehci 5200000.ehci1-controller: irq 355, io mem 0x85e145f8
+[    2.273811] sunxi-ehci 5200000.ehci1-controller: USB 0.0 started, EHCI 1.00
+[    2.274245] [asoc_simple_probe, 432]
+[    2.274815] hub 2-0:1.0: USB hub found
+[    2.274843] hub 2-0:1.0: 1 port detected
+[    2.275154] [asoc_simple_probe, 432]
+[    2.275450] [asoc_simple_probe, 432]
+[    2.275775] [asoc_simple_probe, 432]
+[    2.276845] get ohci1-controller, regulator_io is no nocare
+[    2.276851] get ohci1-controller wakeup-source is fail.
+[    2.276985] sunxi ohci1-controller don't init wakeup source
+[    2.276991] hci: request ohci1-controller gpio:147
+[    2.277079] [sunxi-ohci1]: probe, pdev->name: 5200000.ohci1-controller, sunxi_ohci: 0xffffff8009199828
+[    2.277121] 5200000.ohci1-controller supply drvvbus not found, using dummy regulator
+[    2.277226] sunxi-ohci 5200000.ohci1-controller: SW USB2.0 'Open' Host Controller (OHCI) Driver
+[    2.277248] sunxi-ohci 5200000.ohci1-controller: new USB bus registered, assigned bus number 3
+[    2.277315] sunxi-ohci 5200000.ohci1-controller: irq 356, io mem 0x87b4fcd5
+[    2.295902] FAT-fs (mmcblk0p7): Volume was not properly unmounted. Some data may be corrupt. Please run fsck.
+[    2.339300] h700_amp: codec=5096000.codec
+[    2.339308] h700_amp: codec=snd-soc-dummy
+[    2.339319] h700_amp: verified SPK power=0 LINEOUT power=0 GPIO=1 delay=100 apply=1
+[    2.339326] h700_amp: callbacks attached headphone_pop_fix=0
+[    2.348653] hub 3-0:1.0: USB hub found
+[    2.348683] hub 3-0:1.0: 1 port detected
+[    2.349099] [asoc_simple_probe, 432]
+[    2.349613] [asoc_simple_probe, 432]
+[    2.349937] [asoc_simple_probe, 432]
+[    2.350903] get drv_vbus is fail, 84
+[    2.350910] get ohci2-controller, regulator_io is no nocare
+[    2.350914] get ohci2-controller wakeup-source is fail.
+[    2.351043] sunxi ohci2-controller don't init wakeup source
+[    2.351125] [sunxi-ohci2]: probe, pdev->name: 5310000.ohci2-controller, sunxi_ohci: 0xffffff8009199b78
+[    2.351169] 5310000.ohci2-controller supply drvvbus not found, using dummy regulator
+[    2.351273] sunxi-ohci 5310000.ohci2-controller: SW USB2.0 'Open' Host Controller (OHCI) Driver
+[    2.351294] sunxi-ohci 5310000.ohci2-controller: new USB bus registered, assigned bus number 4
+[    2.351365] sunxi-ohci 5310000.ohci2-controller: irq 357, io mem 0x8c1f5964
+[    2.428590] hub 4-0:1.0: USB hub found
+[    2.428637] hub 4-0:1.0: 1 port detected
+[    2.429096] [asoc_simple_probe, 432]
+[    2.429658] [asoc_simple_probe, 432]
+[    2.430004] [asoc_simple_probe, 432]
+[    2.431104] get drv_vbus is fail, 84
+[    2.431111] get ehci3-controller, regulator_io is no nocare
+[    2.431117] get ehci3-controller wakeup-source is fail.
+[    2.431221] sunxi ehci3-controller don't init wakeup source
+[    2.431230] [sunxi-ehci3]: probe, pdev->name: 5311000.ehci3-controller, sunxi_ehci: 0xffffff800919ac08, 0x:ffffff8009fe2000, irq_no:166
+[    2.431275] 5311000.ehci3-controller supply drvvbus not found, using dummy regulator
+[    2.431386] sunxi-ehci 5311000.ehci3-controller: SW USB2.0 'Enhanced' Host Controller (EHCI) Driver
+[    2.431409] sunxi-ehci 5311000.ehci3-controller: new USB bus registered, assigned bus number 5
+[    2.432143] sunxi-ehci 5311000.ehci3-controller: irq 358, io mem 0x90e70d4b
+[    2.453781] sunxi-ehci 5311000.ehci3-controller: USB 0.0 started, EHCI 1.00
+[    2.454693] hub 5-0:1.0: USB hub found
+[    2.454727] hub 5-0:1.0: 1 port detected
+[    2.456169] get drv_vbus is fail, 84
+[    2.456176] get ohci3-controller, regulator_io is no nocare
+[    2.456181] get ohci3-controller wakeup-source is fail.
+[    2.456278] sunxi ohci3-controller don't init wakeup source
+[    2.456367] [sunxi-ohci3]: probe, pdev->name: 5311000.ohci3-controller, sunxi_ohci: 0xffffff8009199ec8
+[    2.456409] 5311000.ohci3-controller supply drvvbus not found, using dummy regulator
+[    2.456509] sunxi-ohci 5311000.ohci3-controller: SW USB2.0 'Open' Host Controller (OHCI) Driver
+[    2.456532] sunxi-ohci 5311000.ohci3-controller: new USB bus registered, assigned bus number 6
+[    2.456598] sunxi-ohci 5311000.ohci3-controller: irq 313, io mem 0x92657dc0
+[    2.457071] [asoc_simple_probe, 432]
+[    2.538727] hub 6-0:1.0: USB hub found
+[    2.538755] hub 6-0:1.0: 1 port detected
+[    2.539165] [asoc_simple_probe, 432]
+[    2.540032] h700_late_usb: started 5 held-back host controllers, 0 failed
+[    2.540372] [asoc_simple_probe, 432]
+[    4.036987] misc sunxi-wlan: start scan device on bus_index: 1
+[    4.037368] sunxi-mmc sdc1: sdc set ios:clk 0Hz bm PP pm UP vdd 21 width 1 timing LEGACY(SDR12) dt B
+[    4.073794] sunxi-mmc sdc1: sdc set ios:clk 400000Hz bm PP pm ON vdd 21 width 1 timing LEGACY(SDR12) dt B
+[    4.319277] RTW: module init start
+[    4.319285] RTW: rtl8821cs v5.5.1_32758.20190403_COEX20180712-3232
+[    4.319289] RTW: build time: Oct 12 2024 13:04:02
+[    4.319293] RTW: rtl8821cs BT-Coex version = COEX20180712-3232
+[    4.319306] sunxi-wlan soc@03000000:wlan: bus_index: 1
+[    4.320821] sunxi-wlan soc@03000000:wlan: check wlan wlan_power voltage: 3300000
+[    4.335663] sunxi-mmc sdc1: smc 2 p1 err, cmd 52, RTO !!
+[    4.336491] sunxi-mmc sdc1: smc 2 p1 err, cmd 52, RTO !!
+[    4.336509] sunxi-mmc sdc1: sdc set ios:clk 400000Hz bm PP pm ON vdd 21 width 1 timing LEGACY(SDR12) dt B
+[    4.338995] sunxi-mmc sdc1: sdc set ios:clk 400000Hz bm PP pm ON vdd 21 width 1 timing LEGACY(SDR12) dt B
+[    4.340384] sunxi-mmc sdc1: card claims to support voltages below defined range
+[    4.374746] sunxi-mmc sdc1: sdc set ios:clk 0Hz bm PP pm ON vdd 21 width 1 timing LEGACY(SDR12) dt B
+[    4.403723] sunxi-mmc sdc1: sdc set ios:clk 400000Hz bm PP pm ON vdd 21 width 1 timing LEGACY(SDR12) dt B
+[    4.414738] sunxi-mmc sdc1: sdc set ios:clk 400000Hz bm PP pm ON vdd 21 width 4 timing LEGACY(SDR12) dt B
+[    4.415458] sunxi-mmc sdc1: sdc set ios:clk 400000Hz bm PP pm ON vdd 21 width 4 timing UHS-DDR50 dt B
+[    4.415509] sunxi-mmc sdc1: sdc set ios:clk 50000000Hz bm PP pm ON vdd 21 width 4 timing UHS-DDR50 dt B
+[    4.416273] mmc2: new ultra high speed DDR50 SDIO card at address 0001
+[    4.431361] RTW: == SDIO Card Info ==
+[    4.431366] RTW:   clock: 50000000 Hz
+[    4.431369] RTW:   timing spec: sd uhs DDR50
+[    4.431381] RTW:   sd3_bus_mode: TRUE
+[    4.431384] RTW: ================
+[    4.431484] RTW: [HALMAC]11692M
+[    4.431484] HALMAC_MAJOR_VER = 1
+[    4.431484] HALMAC_PROTOTYPE_VER = 5
+[    4.431484] HALMAC_MINOR_VER = 0
+[    4.431484] HALMAC_PATCH_VER = 5
+[    4.459257] RTW: HW EFUSE
+[    4.459267] RTW: 0x000: 29 81 00 BC  09 10 28 00  AA 04 AD 75  10 8E 30 0B  
+[    4.459321] RTW: 0x010: FF FF FF FF  FF FF FF FF  FF FF FF 02  FF FF FF FF  
+[    4.459374] RTW: 0x020: FF FF 2A 28  29 29 2C 2A  29 2A 2B 2D  2D 2A 29 2B  
+[    4.459427] RTW: 0x030: 02 FF FF FF  FF FF E0 FF  FF FF 2E 2E  2E 2E 2E 2E  
+[    4.459479] RTW: 0x040: 2F 2F 2F 2F  2F 02 FF FF  FF FF FF FF  FF FF FF FF  
+[    4.459532] RTW: 0x050: FF FF FF FF  FF FF FF FF  FF FF FF FF  FF FF FF FF  
+[    4.459585] RTW: 0x060: FF FF FF FF  FF FF FF FF  FF FF FF FF  FF FF FF FF  
+[    4.459637] RTW: 0x070: FF FF FF FF  FF FF FF FF  FF FF FF FF  FF FF FF FF  
+[    4.459690] RTW: 0x080: FF FF FF FF  FF FF FF FF  FF FF FF FF  FF FF FF FF  
+[    4.459742] RTW: 0x090: FF FF FF FF  FF FF FF FF  FF FF FF FF  FF FF FF FF  
+[    4.459795] RTW: 0x0A0: FF FF FF FF  FF FF FF FF  FF FF FF FF  FF FF FF FF  
+[    4.459848] RTW: 0x0B0: FF FF FF FF  FF FF FF FF  7F 2F 1F 00  FF FF FF FF  
+[    4.459900] RTW: 0x0C0: FF 21 00 41  00 00 00 00  00 FF 02 FF  FF FF FF FF  
+[    4.459952] RTW: 0x0D0: 7E D1 01 23  34 FF FF FF  20 04 4C 02  21 C8 21 02  
+[    4.460005] RTW: 0x0E0: 0C 00 22 04  00 08 00 32  FF 21 02 0C  00 22 2A 01  
+[    4.460058] RTW: 0x0F0: 01 00 00 00  00 00 00 00  00 00 00 00  02 00 FF FF  
+[    4.460110] RTW: 0x100: 00 00 00 00  00 00 00 00  00 00 00 00  00 00 00 00  
+[    4.460163] RTW: 0x110: 00 EB 00 6E  01 00 00 00  00 FF 68 8F  C9 AE AB 5E  
+[    4.460215] RTW: 0x120: FF FF FF FF  FF FF FF FF  FF FF FF FF  FF FF FF FF  
+[    4.460268] RTW: 0x130: FF FF FF FF  FF FF FF FF  FF FF FF FF  FF FF FF FF  
+[    4.460320] RTW: 0x140: FF FF FF FF  FF FF FF FF  FF FF FF FF  FF FF FF FF  
+[    4.460373] RTW: 0x150: FF FF FF FF  FF FF FF FF  FF FF FF FF  FF FF FF FF  
+[    4.460425] RTW: 0x160: FF FF FF FF  FF FF FF FF  FF FF FF FF  FF FF FF FF  
+[    4.460478] RTW: 0x170: FF FF FF FF  FF FF FF FF  FF FF FF FF  FF FF FF FF  
+[    4.460530] RTW: 0x180: FF FF FF FF  FF FF FF FF  FF FF FF FF  FF FF FF FF  
+[    4.460583] RTW: 0x190: FF FF FF FF  FF FF FF FF  FF FF FF FF  FF FF FF FF  
+[    4.460635] RTW: 0x1A0: FF FF FF FF  FF FF FF FF  FF FF FF FF  FF FF FF FF  
+[    4.460688] RTW: 0x1B0: FF FF FF FF  FF FF FF FF  FF FF FF FF  FF FF FF FF  
+[    4.460740] RTW: 0x1C0: FF FF FF FF  FF FF FF FF  FF FF FF FF  FF FF FF FF  
+[    4.460793] RTW: 0x1D0: FF FF FF FF  FF FF FF FF  FF FF FF FF  FF FF FF FF  
+[    4.460845] RTW: 0x1E0: FF FF FF FF  FF FF FF FF  FF FF FF FF  FF FF FF FF  
+[    4.460898] RTW: 0x1F0: FF FF FF FF  FF FF FF FF  FF FF FF FF  FF FF FF FF  
+[    4.461006] RTW: hal_com_config_channel_plan chplan:0x7F
+[    4.484107] RTW: c2h_mac_hidden_rpt_hdl: 0x47
+[    4.484112] RTW: c2h_mac_hidden_rpt_hdl: 0x17
+[    4.484115] RTW: c2h_mac_hidden_rpt_hdl: 0x63
+[    4.484119] RTW: c2h_mac_hidden_rpt_hdl: 0x90
+[    4.484122] RTW: c2h_mac_hidden_rpt_hdl: 0xF6
+[    4.484126] RTW: c2h_mac_hidden_rpt_hdl: 0xFF
+[    4.484129] RTW: c2h_mac_hidden_rpt_hdl: 0x37
+[    4.484133] RTW: c2h_mac_hidden_rpt_hdl: 0xFF
+[    4.484137] RTW: uuid x:0x47 y:0x17 z:0x3 crc:0x483
+[    4.484140] RTW: hci_type:0x6
+[    4.484144] RTW: package_type:0x7
+[    4.484147] RTW: tr_switch:0x1
+[    4.484150] RTW: wl_func:0xf
+[    4.484153] RTW: hw_stype:0xf
+[    4.484157] RTW: bw:0x7
+[    4.484160] RTW: ant_num:0x1
+[    4.484163] RTW: protocol:0x3
+[    4.484166] RTW: nic:0x3
+[    4.484171] RTW: c2h_mac_hidden_rpt_2_hdl: 0xFF
+[    4.484175] RTW: c2h_mac_hidden_rpt_2_hdl: 0xFF
+[    4.484178] RTW: c2h_mac_hidden_rpt_2_hdl: 0xF8
+[    4.484182] RTW: c2h_mac_hidden_rpt_2_hdl: 0xFC
+[    4.484185] RTW: c2h_mac_hidden_rpt_2_hdl: 0xFF
+[    4.486085] RTW: rtw_regsty_chk_target_tx_power_valid return _FALSE for band:0, path:0, rs:0, t:-1
+[    4.487450] RTW: rtw_ndev_init(wlan0) if1 mac_addr=68:8f:c9:ae:ab:5e
+[    4.488940] RTW: rtw_ndev_init(wlan1) if2 mac_addr=6a:8f:c9:ae:ab:5e
+[    4.490125] RTW: module init ret=0
+[    4.491540] [asoc_simple_probe, 432]
+[    4.603774] 
+[    4.603774] insmod_device_driver
+[    4.603774] 
+[    5.148663] RTW: wlan0- hw port(0) mac_addr =68:8f:c9:ae:ab:5e
+[    5.148723] RTW: wlan1- hw port(1) mac_addr =6a:8f:c9:ae:ab:5e
+[    5.151078] IPv6: ADDRCONF(NETDEV_UP): wlan0: link is not ready
+[    5.690705] file system registered
+[    5.727042] baseos-frontend-paths: bind-mounted /mnt/sdcard/Roms -> /mnt/sdcard/Games
+[    5.737938] configfs-gadget 5100000.udc-controller: failed to start g1: -19
+[    5.784154] read descriptors
+[    5.784169] read strings
+[    5.791805] baseos-frontend-paths: bind-mounted /mnt/sdcard/SYSTEM -> /mnt/sdcard/Frontends/linkslot-0.0.1/SYSTEM
+[    5.831342] baseos-frontend-paths: bind-mounted /mnt/sdcard/.userdata -> /mnt/sdcard/.baseos/instances/linkslot-0.0.1--default/userdata
+[    5.872225] baseos-frontend-paths: bind-mounted /mnt/sdcard/Bootlogos -> /mnt/sdcard/Frontends/linkslot-0.0.1/Bootlogos
+[    5.893372] baseos-frontend-paths: path alias conflict: could not remove placeholder tree /mnt/sdcard/Guides
+[    5.931685] baseos-frontend-paths: bind-mounted /mnt/sdcard/Info -> /mnt/sdcard/Frontends/linkslot-0.0.1/Info
+[    5.958945] baseos-frontend-paths: path alias conflict: could not remove placeholder tree /mnt/sdcard/Labels
+[    5.974589] baseos-frontend-paths: path alias conflict: preserving existing /mnt/sdcard/Music
+[    6.012484] baseos-frontend-paths: bind-mounted /mnt/sdcard/Overlay -> /mnt/sdcard/Frontends/linkslot-0.0.1/Overlay
+[    6.032132] baseos-frontend-paths: path alias conflict: preserving existing /mnt/sdcard/States
+[    6.042634] baseos-frontend-paths: path alias conflict: preserving existing /mnt/sdcard/Wallpapers
+[    6.081066] baseos-frontend-paths: bind-mounted /mnt/sdcard/linkSlot -> /mnt/sdcard/Frontends/linkslot-0.0.1/linkSlot
+[    6.126643] baseos-frontend-paths: shared BaseOS core library mounted at /mnt/sdcard/Frontends/linkslot-0.0.1/SYSTEM/h700/cores (frontend files remain underneath)
+[    6.239243] android_work: sent uevent USB_STATE=CONNECTED
+[    6.264974] configfs-gadget gadget: high-speed config #1: c
+[    6.265063] android_work: sent uevent USB_STATE=CONFIGURED
+[    6.923928] random: crng init done
+[    7.254514] RTW: nolinked power save enter
+[   13.173779] hdmi_hpd_sys_config_release
+[   20.954066] axp2202_usb_power: current limit not set: usb adapter type
+[   20.954066] 
+[   37.806632] adbd (2666): /proc/2666/oom_adj is deprecated, please use /proc/2666/oom_score_adj instead.

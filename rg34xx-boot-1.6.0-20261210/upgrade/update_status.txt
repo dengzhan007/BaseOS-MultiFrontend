@@ -1,0 +1,4 @@
+version: 1.6.0 (3a6ded9)
+slot:    A (active LBA 434176, inactive LBA 1482752, 1048576 sectors)
+trial:   none (committed)
+payload: none on the card
