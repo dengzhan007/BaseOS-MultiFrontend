@@ -252,6 +252,10 @@ if [ "${BASEOS_BLUETOOTH:-1}" != 0 ] || [ "${BASEOS_WIFI:-1}" != 0 ]; then
 					wifi_ff=$((wifi_ff + 1))
 				done
 			fi
+			# Frontends like linkslot write /run/boot-first-frame on their static
+			# boot splash ~1-1.5 s before the interactive UI frame; hold a short
+			# grace window so WiFi bring-up does not contend with UI asset loads.
+			[ -s /run/boot-first-frame ] && sleep 2
 			wifi_load 8
 			if [ ! -d /sys/class/net/wlan0 ]; then
 				echo 'baseos: wifi: no wlan0 after the first load; retrying after a longer power-off' > /dev/kmsg
@@ -460,6 +464,7 @@ if [ -x /etc/init.d/dev ]; then
 				sleep 0.25 2>/dev/null || sleep 1
 				dev_w=$((dev_w + 1))
 			done
+			[ -s /run/boot-first-frame ] && sleep 2
 		fi
 		/etc/init.d/dev
 	) &

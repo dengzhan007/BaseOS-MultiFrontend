@@ -72,6 +72,7 @@ start_diagnostics() {
 				diag_w=$((diag_w + 1))
 			done
 		fi
+		[ -s /run/boot-first-frame ] && sleep 2
 		BASEOS_BOOT_LOG="$LOG" nice -n 19 ionice -c 3 /usr/sbin/baseos-diag --boot \
 			</dev/null >/dev/null 2>&1
 	) &
