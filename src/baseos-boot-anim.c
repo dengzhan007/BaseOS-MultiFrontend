@@ -1,0 +1,666 @@
+// Lightweight framebuffer + ALSA boot animation player for BaseOS (H700).
+//
+// Reads linkSlot/Config/boot_intro.conf and linkSlot/Metadata/gba_boot.anim
+// (+ optional gba_boot.wav) from /mnt/sdcard. Plays a 240x160 RLE RGB565
+// animation directly on /dev/fb0 at 60 fps while the frontend initializes in
+// parallel, then removes /run/boot-anim.running once both video and audio end.
+#define _POSIX_C_SOURCE 200809L
+
+#include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/fb.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#define LOCK_PATH       "/run/boot-anim.running"
+#define CONF_PATH       "/mnt/sdcard/linkSlot/Config/boot_intro.conf"
+#define STATE_PATH      "/mnt/sdcard/linkSlot/Config/slot.state"
+#define ANIM_PATH       "/mnt/sdcard/linkSlot/Metadata/gba_boot.anim"
+#define WAV_PATH        "/mnt/sdcard/linkSlot/Metadata/gba_boot.wav"
+#define SCALED_WAV_PATH "/tmp/gba_boot_scaled.wav"
+#define MAX_ANIM_BYTES  (16u * 1024u * 1024u)
+#define MAX_WAV_BYTES   (8u * 1024u * 1024u)
+#define MAX_RUN_MS      4500
+
+static volatile sig_atomic_t g_stop = 0;
+
+static void on_signal(int sig) {
+	(void)sig;
+	g_stop = 1;
+}
+
+static uint16_t read_u16_le(const uint8_t *p) {
+	return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+}
+
+static uint32_t read_u32_le(const uint8_t *p) {
+	return (uint32_t)p[0] |
+	       ((uint32_t)p[1] << 8) |
+	       ((uint32_t)p[2] << 16) |
+	       ((uint32_t)p[3] << 24);
+}
+
+static void trim_inplace(char *s) {
+	char *start = s;
+	while (*start && isspace((unsigned char)*start))
+		start++;
+	if (start != s)
+		memmove(s, start, strlen(start) + 1);
+	size_t n = strlen(s);
+	while (n > 0 && isspace((unsigned char)s[n - 1]))
+		s[--n] = '\0';
+}
+
+static int clampi(int v, int lo, int hi) {
+	if (v < lo) return lo;
+	if (v > hi) return hi;
+	return v;
+}
+
+static int64_t monotonic_ns(void) {
+	struct timespec ts;
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+		return 0;
+	return (int64_t)ts.tv_sec * 1000000000LL + (int64_t)ts.tv_nsec;
+}
+
+static void sleep_until_ns(int64_t target_ns) {
+	int64_t now = monotonic_ns();
+	if (target_ns <= now)
+		return;
+	int64_t diff = target_ns - now;
+	struct timespec req;
+	req.tv_sec = (time_t)(diff / 1000000000LL);
+	req.tv_nsec = (long)(diff % 1000000000LL);
+	while (nanosleep(&req, &req) == -1 && errno == EINTR) {
+		if (g_stop)
+			break;
+	}
+}
+
+typedef struct {
+	int mode_gba_bios;
+	int volume_fixed;
+	int fixed_volume;
+} BootIntroConf;
+
+static void read_conf(BootIntroConf *cfg) {
+	cfg->mode_gba_bios = 0;
+	cfg->volume_fixed = 0;
+	cfg->fixed_volume = 50;
+
+	FILE *fp = fopen(CONF_PATH, "r");
+	if (!fp)
+		return;
+	char line[256];
+	while (fgets(line, sizeof(line), fp)) {
+		trim_inplace(line);
+		if (!line[0] || line[0] == '#')
+			continue;
+		char *eq = strchr(line, '=');
+		if (!eq)
+			continue;
+		*eq = '\0';
+		char *k = line;
+		char *v = eq + 1;
+		trim_inplace(k);
+		trim_inplace(v);
+		if (strcmp(k, "mode") == 0) {
+			cfg->mode_gba_bios = (strcmp(v, "gba_bios") == 0);
+		} else if (strcmp(k, "volume_mode") == 0) {
+			cfg->volume_fixed = (strcmp(v, "fixed") == 0);
+		} else if (strcmp(k, "volume") == 0) {
+			cfg->fixed_volume = clampi(atoi(v), 0, 100);
+		}
+	}
+	fclose(fp);
+}
+
+typedef struct {
+	int sys_volume;
+	int sys_muted;
+	int fast_resume;
+} SlotState;
+
+static void lower_copy(char *dst, size_t dst_sz, const char *src) {
+	size_t i = 0;
+	for (; src[i] && i + 1 < dst_sz; i++)
+		dst[i] = (char)tolower((unsigned char)src[i]);
+	dst[i] = '\0';
+}
+
+static void read_slot_state(SlotState *st) {
+	st->sys_volume = 60;
+	st->sys_muted = 0;
+	st->fast_resume = 0;
+
+	FILE *fp = fopen(STATE_PATH, "r");
+	if (!fp)
+		return;
+	char cart[256] = {0};
+	char platform[64] = {0};
+	int resume_default = 1;
+	char per_plat_keys[16][64];
+	int per_plat_vals[16];
+	int per_plat_count = 0;
+
+	char line[512];
+	while (fgets(line, sizeof(line), fp)) {
+		trim_inplace(line);
+		if (!line[0] || line[0] == '#')
+			continue;
+		char *eq = strchr(line, '=');
+		if (!eq)
+			continue;
+		*eq = '\0';
+		char *k = line;
+		char *v = eq + 1;
+		trim_inplace(k);
+		trim_inplace(v);
+		if (strcmp(k, "volume") == 0) {
+			st->sys_volume = clampi(atoi(v), 0, 100);
+		} else if (strcmp(k, "muted") == 0) {
+			st->sys_muted = (atoi(v) != 0);
+		} else if (strcmp(k, "cart") == 0) {
+			snprintf(cart, sizeof(cart), "%s", v);
+		} else if (strcmp(k, "cart_platform") == 0) {
+			snprintf(platform, sizeof(platform), "%s", v);
+		} else if (strcmp(k, "resume_load_default") == 0) {
+			resume_default = (atoi(v) != 0);
+		} else if (strncmp(k, "resume_load_", 12) == 0 && per_plat_count < 16) {
+			lower_copy(per_plat_keys[per_plat_count], sizeof(per_plat_keys[0]), k + 12);
+			per_plat_vals[per_plat_count] = (atoi(v) != 0);
+			per_plat_count++;
+		}
+	}
+	fclose(fp);
+
+	if (cart[0] && platform[0]) {
+		char p_lo[64];
+		lower_copy(p_lo, sizeof(p_lo), platform);
+		int enabled = resume_default;
+		for (int i = 0; i < per_plat_count; i++) {
+			if (strcmp(per_plat_keys[i], p_lo) == 0) {
+				enabled = per_plat_vals[i];
+				break;
+			}
+		}
+		st->fast_resume = enabled;
+	}
+}
+
+static uint8_t *read_whole_file(const char *path, size_t max_bytes, size_t *out_len) {
+	FILE *fp = fopen(path, "rb");
+	if (!fp)
+		return NULL;
+	if (fseek(fp, 0, SEEK_END) != 0) {
+		fclose(fp);
+		return NULL;
+	}
+	long sz = ftell(fp);
+	if (sz <= 0 || (size_t)sz > max_bytes) {
+		fclose(fp);
+		return NULL;
+	}
+	if (fseek(fp, 0, SEEK_SET) != 0) {
+		fclose(fp);
+		return NULL;
+	}
+	uint8_t *buf = malloc((size_t)sz);
+	if (!buf) {
+		fclose(fp);
+		return NULL;
+	}
+	size_t got = fread(buf, 1, (size_t)sz, fp);
+	fclose(fp);
+	if (got != (size_t)sz) {
+		free(buf);
+		return NULL;
+	}
+	*out_len = (size_t)sz;
+	return buf;
+}
+
+static int prepare_scaled_wav(int eff_vol) {
+	if (eff_vol <= 0)
+		return 0;
+	size_t len = 0;
+	uint8_t *wav = read_whole_file(WAV_PATH, MAX_WAV_BYTES, &len);
+	if (!wav)
+		return 0;
+	if (len < 44 || memcmp(wav, "RIFF", 4) != 0 || memcmp(wav + 8, "WAVE", 4) != 0) {
+		free(wav);
+		return 0;
+	}
+
+	int fmt_ok = 0;
+	size_t data_off = 0, data_len = 0;
+	size_t pos = 12;
+	while (pos + 8 <= len) {
+		uint32_t csz = read_u32_le(wav + pos + 4);
+		if (pos + 8 + csz > len)
+			break;
+		if (memcmp(wav + pos, "fmt ", 4) == 0 && csz >= 16) {
+			uint16_t audio_fmt = read_u16_le(wav + pos + 8);
+			uint16_t bps = read_u16_le(wav + pos + 22);
+			if (audio_fmt == 1 && bps == 16)
+				fmt_ok = 1;
+		} else if (memcmp(wav + pos, "data", 4) == 0) {
+			data_off = pos + 8;
+			data_len = csz;
+			break;
+		}
+		pos += 8 + csz + (csz & 1u);
+	}
+	if (!fmt_ok || data_off == 0 || data_len < 2 || data_off + data_len > len) {
+		free(wav);
+		return 0;
+	}
+
+	// Perceptual gain curve (~(vol/100)^1.6) in Q15 fixed point, avoiding -lm.
+	uint32_t v = (uint32_t)clampi(eff_vol, 0, 100);
+	uint32_t gain_q15 = ((v * v + 50u * v) * 32768u) / 15000u;
+	if (gain_q15 > 32768u)
+		gain_q15 = 32768u;
+
+	if (gain_q15 < 32768u) {
+		size_t samples = data_len / 2;
+		uint8_t *p = wav + data_off;
+		for (size_t i = 0; i < samples; i++) {
+			int16_t s = (int16_t)read_u16_le(p);
+			int32_t scaled = ((int32_t)s * (int32_t)gain_q15) >> 15;
+			if (scaled > 32767) scaled = 32767;
+			if (scaled < -32768) scaled = -32768;
+			uint16_t u = (uint16_t)(int16_t)scaled;
+			p[0] = (uint8_t)(u & 0xffu);
+			p[1] = (uint8_t)((u >> 8) & 0xffu);
+			p += 2;
+		}
+	}
+
+	FILE *out = fopen(SCALED_WAV_PATH, "wb");
+	if (!out) {
+		free(wav);
+		return 0;
+	}
+	size_t written = fwrite(wav, 1, len, out);
+	fclose(out);
+	free(wav);
+	if (written != len) {
+		unlink(SCALED_WAV_PATH);
+		return 0;
+	}
+	return 1;
+}
+
+static void init_alsa_mixer(void) {
+	// Match overlay/usr/sbin/baseos-startup-sound so the H700 speaker path is unmuted.
+	int rc = system(
+		"amixer -q -c 0 sset 'digital volume' 63 >/dev/null 2>&1 || true; "
+		"amixer -q -c 0 sset 'lineout volume' 31 >/dev/null 2>&1 || true; "
+		"amixer -q -c 0 sset 'OutputL Mixer DACL' on >/dev/null 2>&1 || true; "
+		"amixer -q -c 0 sset 'OutputR Mixer DACR' on >/dev/null 2>&1 || true; "
+		"amixer -q -c 0 sset 'LINEOUT' on >/dev/null 2>&1 || true; "
+		"amixer -q -c 0 sset 'SPK' on >/dev/null 2>&1 || true"
+	);
+	(void)rc;
+}
+
+static pid_t spawn_aplay(const char *wav_path) {
+	pid_t pid = fork();
+	if (pid == 0) {
+		int devnull = open("/dev/null", O_RDWR);
+		if (devnull >= 0) {
+			dup2(devnull, STDIN_FILENO);
+			dup2(devnull, STDOUT_FILENO);
+			dup2(devnull, STDERR_FILENO);
+			if (devnull > STDERR_FILENO)
+				close(devnull);
+		}
+		execlp("aplay", "aplay", "-q", "-D", "default", wav_path, (char *)NULL);
+		_exit(127);
+	}
+	return pid;
+}
+
+static int normalise_rotation(int rot) {
+	rot %= 360;
+	if (rot < 0)
+		rot += 360;
+	return (rot == 90 || rot == 180 || rot == 270) ? rot : 0;
+}
+
+static int panel_rotation(void) {
+	static const char key[] = "BASEOS_PANEL_ROTATION_CCW=";
+	FILE *fp = fopen("/etc/baseos-release", "r");
+	if (!fp)
+		return 0;
+	char line[160];
+	int rot = 0;
+	while (fgets(line, sizeof(line), fp)) {
+		if (strncmp(line, key, sizeof(key) - 1) == 0) {
+			rot = atoi(line + sizeof(key) - 1);
+			break;
+		}
+	}
+	fclose(fp);
+	return normalise_rotation(rot);
+}
+
+static uint32_t make_pixel(const struct fb_var_screeninfo *v, uint8_t r, uint8_t g, uint8_t b) {
+	uint32_t px = 0;
+	if (v->red.length)
+		px |= ((uint32_t)(r >> (8 - v->red.length))) << v->red.offset;
+	if (v->green.length)
+		px |= ((uint32_t)(g >> (8 - v->green.length))) << v->green.offset;
+	if (v->blue.length)
+		px |= ((uint32_t)(b >> (8 - v->blue.length))) << v->blue.offset;
+	if (v->transp.length)
+		px |= ((1u << v->transp.length) - 1u) << v->transp.offset;
+	return px;
+}
+
+static void build_rgb565_lut(uint32_t *lut, const struct fb_var_screeninfo *v) {
+	for (uint32_t c = 0; c < 65536u; c++) {
+		uint8_t r5 = (uint8_t)((c >> 11) & 31u);
+		uint8_t g6 = (uint8_t)((c >> 5) & 63u);
+		uint8_t b5 = (uint8_t)(c & 31u);
+		uint8_t r = (uint8_t)((r5 << 3) | (r5 >> 2));
+		uint8_t g = (uint8_t)((g6 << 2) | (g6 >> 4));
+		uint8_t b = (uint8_t)((b5 << 3) | (b5 >> 2));
+		lut[c] = make_pixel(v, r, g, b);
+	}
+}
+
+static void rotate_point(int rot, int lw, int lh, int lx, int ly, int *px, int *py) {
+	switch (rot) {
+		case 90:  *px = ly;          *py = lw - 1 - lx; break;
+		case 180: *px = lw - 1 - lx; *py = lh - 1 - ly; break;
+		case 270: *px = lh - 1 - ly; *py = lx;          break;
+		default:  *px = lx;          *py = ly;          break;
+	}
+}
+
+static int decode_rle_frame(const uint8_t *src, size_t src_len, uint16_t *dst, size_t total_px) {
+	size_t sp = 0;
+	size_t dp = 0;
+	while (sp < src_len && dp < total_px) {
+		uint8_t ctrl = src[sp++];
+		if (ctrl & 0x80u) {
+			size_t run = (size_t)(ctrl & 0x7Fu) + 1u;
+			if (sp + 2 > src_len)
+				return 0;
+			uint16_t px = read_u16_le(src + sp);
+			sp += 2;
+			if (dp + run > total_px)
+				run = total_px - dp;
+			for (size_t k = 0; k < run; k++)
+				dst[dp++] = px;
+		} else {
+			size_t lit = (size_t)ctrl + 1u;
+			if (sp + lit * 2u > src_len)
+				return 0;
+			if (dp + lit > total_px)
+				lit = total_px - dp;
+			for (size_t k = 0; k < lit; k++) {
+				dst[dp++] = read_u16_le(src + sp);
+				sp += 2;
+			}
+		}
+	}
+	return dp == total_px;
+}
+
+static void blit_frame(
+	uint8_t *fb,
+	const struct fb_var_screeninfo *v,
+	const struct fb_fix_screeninfo *f,
+	int rot,
+	int lw,
+	int lh,
+	int dst_x,
+	int dst_y,
+	int dst_w,
+	int dst_h,
+	const uint16_t *src,
+	int src_w,
+	const int *sx_lut,
+	const int *sy_lut,
+	const uint32_t *lut565
+) {
+	int bpp = (int)v->bits_per_pixel;
+	int bytes = bpp / 8;
+
+	if (rot == 0) {
+		for (int y = 0; y < dst_h; y++) {
+			const uint16_t *srow = src + (size_t)sy_lut[y] * (size_t)src_w;
+			uint8_t *drow = fb + (size_t)(dst_y + y) * f->line_length + (size_t)dst_x * (size_t)bytes;
+			if (bpp == 32) {
+				uint32_t *d32 = (uint32_t *)drow;
+				for (int x = 0; x < dst_w; x++)
+					d32[x] = lut565[srow[sx_lut[x]]];
+			} else if (bpp == 16) {
+				uint16_t *d16 = (uint16_t *)drow;
+				for (int x = 0; x < dst_w; x++)
+					d16[x] = (uint16_t)lut565[srow[sx_lut[x]]];
+			} else {
+				for (int x = 0; x < dst_w; x++) {
+					uint32_t px = lut565[srow[sx_lut[x]]];
+					drow[x * 3 + 0] = (uint8_t)(px & 0xffu);
+					drow[x * 3 + 1] = (uint8_t)((px >> 8) & 0xffu);
+					drow[x * 3 + 2] = (uint8_t)((px >> 16) & 0xffu);
+				}
+			}
+		}
+		return;
+	}
+
+	for (int y = 0; y < dst_h; y++) {
+		const uint16_t *srow = src + (size_t)sy_lut[y] * (size_t)src_w;
+		int ly = dst_y + y;
+		for (int x = 0; x < dst_w; x++) {
+			int px_i, py_i;
+			rotate_point(rot, lw, lh, dst_x + x, ly, &px_i, &py_i);
+			if (px_i < 0 || py_i < 0 || px_i >= (int)v->xres || py_i >= (int)v->yres)
+				continue;
+			uint32_t px = lut565[srow[sx_lut[x]]];
+			uint8_t *d = fb + (size_t)py_i * f->line_length + (size_t)px_i * (size_t)bytes;
+			if (bpp == 32) {
+				*(uint32_t *)d = px;
+			} else if (bpp == 16) {
+				*(uint16_t *)d = (uint16_t)px;
+			} else {
+				d[0] = (uint8_t)(px & 0xffu);
+				d[1] = (uint8_t)((px >> 8) & 0xffu);
+				d[2] = (uint8_t)((px >> 16) & 0xffu);
+			}
+		}
+	}
+}
+
+int main(void) {
+	signal(SIGTERM, on_signal);
+	signal(SIGINT, on_signal);
+
+	int fd = -1;
+	uint8_t *fb = MAP_FAILED;
+	size_t map_len = 0;
+	uint8_t *anim = NULL;
+	uint16_t *frame_buf = NULL;
+	uint32_t *lut565 = NULL;
+	int *sx_lut = NULL;
+	int *sy_lut = NULL;
+	pid_t aplay_pid = -1;
+	int has_wav = 0;
+
+	BootIntroConf cfg;
+	read_conf(&cfg);
+	if (!cfg.mode_gba_bios)
+		goto cleanup;
+
+	SlotState st;
+	read_slot_state(&st);
+	if (st.fast_resume)
+		goto cleanup;
+
+	size_t anim_len = 0;
+	anim = read_whole_file(ANIM_PATH, MAX_ANIM_BYTES, &anim_len);
+	if (!anim || anim_len < 20 || memcmp(anim, "SBAN", 4) != 0)
+		goto cleanup;
+
+	uint16_t version = read_u16_le(anim + 4);
+	uint16_t src_w = read_u16_le(anim + 6);
+	uint16_t src_h = read_u16_le(anim + 8);
+	uint16_t fps_num = read_u16_le(anim + 10);
+	uint16_t frame_count = read_u16_le(anim + 12);
+	uint16_t audio_delay = read_u16_le(anim + 14);
+	if (version != 1 || src_w == 0 || src_w > 480 || src_h == 0 || src_h > 320 || frame_count == 0 || frame_count > 600)
+		goto cleanup;
+	if (fps_num == 0 || fps_num > 120)
+		fps_num = 60;
+
+	int eff_vol = cfg.volume_fixed ? cfg.fixed_volume : (st.sys_muted ? 0 : st.sys_volume);
+	has_wav = prepare_scaled_wav(eff_vol);
+	if (has_wav)
+		init_alsa_mixer();
+
+	fd = open("/dev/fb0", O_RDWR);
+	if (fd < 0)
+		goto cleanup;
+
+	struct fb_var_screeninfo v;
+	struct fb_fix_screeninfo f;
+	if (ioctl(fd, FBIOGET_VSCREENINFO, &v) < 0 || ioctl(fd, FBIOGET_FSCREENINFO, &f) < 0)
+		goto cleanup;
+	if (v.bits_per_pixel != 16 && v.bits_per_pixel != 24 && v.bits_per_pixel != 32)
+		goto cleanup;
+
+	map_len = f.smem_len ? (size_t)f.smem_len : (size_t)f.line_length * (size_t)v.yres;
+	fb = mmap(NULL, map_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (fb == MAP_FAILED)
+		goto cleanup;
+
+	int rot = panel_rotation();
+	int lw = (rot == 90 || rot == 270) ? (int)v.yres : (int)v.xres;
+	int lh = (rot == 90 || rot == 270) ? (int)v.xres : (int)v.yres;
+	if (lw <= 0 || lh <= 0)
+		goto cleanup;
+
+	// Aspect-preserving fit inside (lw, lh): exact 3x (720x480) on RG34XX,
+	// letterboxed cleanly on 4:3 (640x426) or 1:1 (720x480).
+	int dst_w, dst_h;
+	if ((int64_t)lw * src_h <= (int64_t)lh * src_w) {
+		dst_w = lw;
+		dst_h = (int)(((int64_t)lw * src_h) / src_w);
+	} else {
+		dst_h = lh;
+		dst_w = (int)(((int64_t)lh * src_w) / src_h);
+	}
+	if (dst_w <= 0) dst_w = 1;
+	if (dst_h <= 0) dst_h = 1;
+	int dst_x = (lw - dst_w) / 2;
+	int dst_y = (lh - dst_h) / 2;
+
+	size_t total_px = (size_t)src_w * (size_t)src_h;
+	frame_buf = malloc(total_px * sizeof(uint16_t));
+	lut565 = malloc(65536u * sizeof(uint32_t));
+	sx_lut = malloc((size_t)dst_w * sizeof(int));
+	sy_lut = malloc((size_t)dst_h * sizeof(int));
+	if (!frame_buf || !lut565 || !sx_lut || !sy_lut)
+		goto cleanup;
+
+	build_rgb565_lut(lut565, &v);
+	for (int x = 0; x < dst_w; x++)
+		sx_lut[x] = (int)(((int64_t)x * src_w) / dst_w);
+	for (int y = 0; y < dst_h; y++)
+		sy_lut[y] = (int)(((int64_t)y * src_h) / dst_h);
+
+	// Clear visible screen to black so any letterbox bars are clean.
+	size_t vis_bytes = (size_t)f.line_length * (size_t)v.yres;
+	if (vis_bytes > map_len)
+		vis_bytes = map_len;
+	memset(fb, 0, vis_bytes);
+	ioctl(fd, FBIOBLANK, FB_BLANK_UNBLANK);
+
+	int64_t t0 = monotonic_ns();
+	int64_t frame_ns = 1000000000LL / (int64_t)fps_num;
+	int64_t deadline_ns = t0 + (int64_t)MAX_RUN_MS * 1000000LL;
+	size_t pos = 20;
+
+	for (uint16_t i = 0; i < frame_count && !g_stop; i++) {
+		if (monotonic_ns() >= deadline_ns)
+			break;
+		if (pos + 4 > anim_len)
+			break;
+		uint32_t payload_len = read_u32_le(anim + pos);
+		pos += 4;
+		if (pos + payload_len > anim_len)
+			break;
+		if (!decode_rle_frame(anim + pos, payload_len, frame_buf, total_px))
+			break;
+		pos += payload_len;
+
+		if (has_wav && aplay_pid < 0 && i >= audio_delay)
+			aplay_pid = spawn_aplay(SCALED_WAV_PATH);
+
+		blit_frame(fb, &v, &f, rot, lw, lh, dst_x, dst_y, dst_w, dst_h,
+		           frame_buf, src_w, sx_lut, sy_lut, lut565);
+
+		if (i == 0) {
+			v.xoffset = 0;
+			v.yoffset = 0;
+			if (ioctl(fd, FBIOPAN_DISPLAY, &v) < 0) {
+				v.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
+				ioctl(fd, FBIOPUT_VSCREENINFO, &v);
+			}
+		}
+
+		sleep_until_ns(t0 + (int64_t)(i + 1) * frame_ns);
+	}
+
+	if (aplay_pid > 0) {
+		while (!g_stop && monotonic_ns() < deadline_ns) {
+			int status = 0;
+			pid_t w = waitpid(aplay_pid, &status, WNOHANG);
+			if (w == aplay_pid || w < 0) {
+				aplay_pid = -1;
+				break;
+			}
+			struct timespec ts = {0, 15000000L}; // 15 ms
+			nanosleep(&ts, NULL);
+		}
+		if (aplay_pid > 0) {
+			kill(aplay_pid, SIGTERM);
+			waitpid(aplay_pid, NULL, 0);
+			aplay_pid = -1;
+		}
+	}
+
+cleanup:
+	if (aplay_pid > 0) {
+		kill(aplay_pid, SIGTERM);
+		waitpid(aplay_pid, NULL, 0);
+	}
+	free(sy_lut);
+	free(sx_lut);
+	free(lut565);
+	free(frame_buf);
+	free(anim);
+	if (fb != MAP_FAILED)
+		munmap(fb, map_len);
+	if (fd >= 0)
+		close(fd);
+	if (has_wav)
+		unlink(SCALED_WAV_PATH);
+	unlink(LOCK_PATH);
+	return 0;
+}

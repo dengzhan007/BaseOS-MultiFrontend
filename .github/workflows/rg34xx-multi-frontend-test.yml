@@ -126,13 +126,13 @@ jobs:
             rm -f work/tools/fbsplash work/tools/baseos-control-center \
                   work/tools/gptgrow work/tools/gptslot work/tools/axp-off \
                   work/tools/charger-wait work/tools/boot-clock \
-                  work/tools/native-health work/tools/baseos-regs
+                  work/tools/native-health work/tools/baseos-regs work/tools/baseos-boot-anim
             # The dropped binaries must not be reported as a validated cache.
             valid=0
             stale=1
           else
             for tool in busybox dropbearmulti curl fbsplash baseos-control-center \
-              gptgrow gptslot charger-wait boot-clock native-health baseos-regs \
+              gptgrow gptslot charger-wait boot-clock native-health baseos-regs baseos-boot-anim \
               axp-off e2fsck sftp-server adbd avahi-daemon; do
               if [ ! -x "work/tools/$tool" ]; then
                 echo "cached tool missing: $tool"

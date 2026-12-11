@@ -466,9 +466,20 @@ if [ "$USB_STORAGE_MODE" -eq 0 ] && [ -x /usr/sbin/h700-speaker-amp-load ]; then
 	/usr/sbin/h700-speaker-amp-load >/run/h700-speaker-amp.log 2>&1
 fi
 
+# Optional GBA BIOS boot animation (configured by linkslot Web Settings).
+# Create the lockfile synchronously before backgrounding so the frontend never
+# races past it to draw its static splash or claim ALSA while the intro plays.
+if [ "$USB_STORAGE_MODE" -eq 0 ] && [ ! -e /run/baseos-frontend-select.boot-request ] \
+	&& [ -x /usr/sbin/baseos-boot-anim ] \
+	&& [ -f /mnt/sdcard/linkSlot/Metadata/gba_boot.anim ] \
+	&& grep -q '^mode=gba_bios$' /mnt/sdcard/linkSlot/Config/boot_intro.conf 2>/dev/null; then
+	: > /run/boot-anim.running
+	/usr/sbin/baseos-boot-anim </dev/null >/run/boot-anim.log 2>&1 &
+fi
+
 # Optional TF1 startup sound. The audio repair must finish before playback;
 # maintenance boots never open a card exported to the USB host.
-if [ "$USB_STORAGE_MODE" -eq 0 ] && [ -x /usr/sbin/baseos-startup-sound ]; then
+if [ "$USB_STORAGE_MODE" -eq 0 ] && [ ! -e /run/boot-anim.running ] && [ -x /usr/sbin/baseos-startup-sound ]; then
 	/usr/sbin/baseos-startup-sound </dev/null >/run/startup-sound.log 2>&1 &
 fi
 
