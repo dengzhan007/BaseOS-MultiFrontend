@@ -64,8 +64,17 @@ seconds() {
 # read only, at the lowest priority, once per boot, after the menu is up.
 start_diagnostics() {
 	[ -x /usr/sbin/baseos-diag ] && [ ! -e /run/baseos-diag-boot ] || return 0
-	BASEOS_BOOT_LOG="$LOG" nice -n 19 ionice -c 3 /usr/sbin/baseos-diag --boot \
-		</dev/null >/dev/null 2>&1 &
+	(
+		if [ -s /run/boot-frontend-exec ] && [ ! -s /run/boot-first-frame ]; then
+			diag_w=0
+			while [ ! -s /run/boot-first-frame ] && [ "$diag_w" -lt 24 ]; do
+				sleep 0.25 2>/dev/null || sleep 1
+				diag_w=$((diag_w + 1))
+			done
+		fi
+		BASEOS_BOOT_LOG="$LOG" nice -n 19 ionice -c 3 /usr/sbin/baseos-diag --boot \
+			</dev/null >/dev/null 2>&1
+	) &
 }
 
 important_splash() {

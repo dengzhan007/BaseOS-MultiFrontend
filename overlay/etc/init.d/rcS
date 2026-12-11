@@ -245,6 +245,13 @@ if [ "${BASEOS_BLUETOOTH:-1}" != 0 ] || [ "${BASEOS_WIFI:-1}" != 0 ]; then
 			# The radio keeps the power-off interval it has always had before its
 			# first power-up: start no earlier than startup used to.
 			wifi_hold_until "$wifi_first_cs"
+			if [ -s /run/boot-frontend-exec ] && [ ! -s /run/boot-first-frame ]; then
+				wifi_ff=0
+				while [ ! -s /run/boot-first-frame ] && [ "$wifi_ff" -lt 10 ]; do
+					sleep 0.25 2>/dev/null || sleep 1
+					wifi_ff=$((wifi_ff + 1))
+				done
+			fi
 			wifi_load 8
 			if [ ! -d /sys/class/net/wlan0 ]; then
 				echo 'baseos: wifi: no wlan0 after the first load; retrying after a longer power-off' > /dev/kmsg
@@ -445,6 +452,17 @@ if [ "$USB_STORAGE_MODE" -eq 0 ] && [ -x /usr/sbin/baseos-startup-sound ]; then
 fi
 
 # Dev image extras (serial getty is in inittab; delay SSH/ADB past first frame).
-[ -x /etc/init.d/dev ] && (sleep 2; /etc/init.d/dev) &
+if [ -x /etc/init.d/dev ]; then
+	(
+		if [ "$USB_STORAGE_MODE" -eq 0 ]; then
+			dev_w=0
+			while [ ! -s /run/boot-first-frame ] && [ "$dev_w" -lt 24 ]; do
+				sleep 0.25 2>/dev/null || sleep 1
+				dev_w=$((dev_w + 1))
+			done
+		fi
+		/etc/init.d/dev
+	) &
+fi
 
 : # rcS must succeed; init proceeds to respawn frontend-session
