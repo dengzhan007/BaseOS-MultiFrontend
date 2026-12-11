@@ -447,7 +447,7 @@ if [ "$USB_STORAGE_MODE" -eq 0 ] && [ -x /usr/sbin/baseos-update ]; then
 			break
 		done
 	fi
-	[ "$has_bosupd" -eq 0 ] || { /bin/mount -o remount,rw,noatime /data 2>/dev/null || :; /usr/sbin/baseos-update apply; }
+	[ "$has_bosupd" -eq 0 ] || /usr/sbin/baseos-update apply
 fi
 if [ "$USB_STORAGE_MODE" -eq 0 ] && [ -f /usr/share/baseos/native/capsule.bin ] \
 	&& [ -x /usr/sbin/native-health ]; then
@@ -472,8 +472,7 @@ if [ "$USB_STORAGE_MODE" -eq 0 ] && [ -x /usr/sbin/baseos-startup-sound ]; then
 	/usr/sbin/baseos-startup-sound </dev/null >/run/startup-sound.log 2>&1 &
 fi
 
-# Deferred post-first-frame finish: remount /data rw (off the boot critical path)
-# and start dev image extras (SSH/ADB) after the UI grace window.
+# Dev image extras (serial getty is in inittab; delay SSH/ADB and /data rw remount past first frame).
 (
 	if [ "$USB_STORAGE_MODE" -eq 0 ]; then
 		dev_w=0
