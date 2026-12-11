@@ -11,6 +11,7 @@
 os_sleep=/sys/class/power_supply/axp2202-battery/os_sleep
 [ -w "$os_sleep" ] && printf '16' > "$os_sleep"
 grep -q ' /dev devtmpfs ' /proc/mounts || /bin/mount -t devtmpfs dev /dev
+echo 'baseos: rcS start' > /dev/kmsg 2>/dev/null || :
 # The kernel clock counts from zero until the RTC sets it, and the input devices
 # register before that. A kernel that registers the last of them within its
 # first second leaves /dev/input with a modification time of zero. SDL's
@@ -46,6 +47,7 @@ esac
 # card time, and LZ4 unpacks faster than the card delivers. Everything that runs
 # before this line is static. A rootfs that still has its libraries in the
 # directory, like the bare tree the QEMU test boots, has no such file.
+echo 'baseos: rcS before usr-lib.sqfs' > /dev/kmsg 2>/dev/null || :
 usr_lib_image=/usr/share/baseos/usr-lib.sqfs
 if [ -f "$usr_lib_image" ]; then
 	/bin/mount -t squashfs -o loop,ro,nodev,nosuid "$usr_lib_image" /usr/lib 2>/dev/null \
@@ -100,6 +102,7 @@ fi
 # loading the GPU module so its read does not contend with mmcblk0p6
 # mount on the same card.
 [ -d /data ] || /bin/mkdir -p /data
+echo 'baseos: rcS before p6 mount' > /dev/kmsg 2>/dev/null || :
 if ! /bin/mount -t ext4 -o rw,noatime /dev/mmcblk0p6 /data 2>/dev/null; then
 	/bin/mount -t tmpfs tmpfs /data
 fi
