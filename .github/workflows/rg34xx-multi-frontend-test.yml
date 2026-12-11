@@ -182,6 +182,23 @@ jobs:
             work/rg34xx/audio-module
           key: h700-audio-rg34xx-v1-${{ steps.audio-key.outputs.stamp }}
 
+      - name: Restore H700 Vulkan driver cache
+        id: vulkan-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: work/vulkan
+          key: h700-vulkan-v1-${{ hashFiles('build-vulkan.sh', 'vulkan/**') }}
+
+      - name: Build or reuse Vulkan driver
+        run: sh ./build-vulkan.sh
+
+      - name: Save H700 Vulkan driver cache
+        if: steps.vulkan-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: work/vulkan
+          key: h700-vulkan-v1-${{ hashFiles('build-vulkan.sh', 'vulkan/**') }}
+
       - name: Build RG34XX root filesystem
         run: sh ./build-rootfs.sh rg34xx
 
