@@ -427,7 +427,12 @@ case "${1:-scan}" in
   scan)
     shift || :
     if [ "$#" -eq 0 ]; then set -- "$TF2" "$TF1"; fi
-    for root in "$@"; do scan_root "$root"; done
+    seen_roots="|"
+    for root in "$@"; do
+      case "$seen_roots" in *"|$root|"*) continue ;; esac
+      seen_roots="${seen_roots}${root}|"
+      scan_root "$root"
+    done
     ;;
   probe)
     [ "$#" -eq 2 ] || exit 2

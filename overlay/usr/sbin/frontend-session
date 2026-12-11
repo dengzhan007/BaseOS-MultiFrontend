@@ -186,8 +186,175 @@ if [ ! -e /run/baseos-frontend-selector-boot-checked ]; then
 		fi
 	fi
 fi
+# Fast-path for normal boots with an explicit frontend_id: resolve the
+# configured package/profile or legacy adapter directly without scanning every
+# frontend on the card. Any miss, disabled entry, or validation failure falls
+# through to the full baseos-frontend-manager catalog scan below.
+if [ "$CARD_MISSING" -eq 0 ] && [ "$FRONTEND_PREFERENCE" != auto ] &&
+   [ -r /usr/sbin/baseos-frontend-discovery ]; then
+	. /usr/sbin/baseos-frontend-discovery
+	fast_id=$FRONTEND_PREFERENCE
+	fast_ok=no
+	case "$fast_id" in
+		*--*)
+			fast_pkg=${fast_id%--*}
+			fast_prof=${fast_id#*--}
+			if baseos_frontend_valid_id "$fast_pkg" && baseos_frontend_valid_id "$fast_prof"; then
+				fast_managed_dir=$SD/Frontends/$fast_pkg
+				fast_managed_prof=$fast_managed_dir/profiles/$fast_prof.conf
+				fast_compat_dir=$SD/.baseos/compat/$fast_pkg
+				fast_compat_prof=$fast_compat_dir/profiles/$fast_prof.conf
+				if [ ! -e "$SD/.baseos/frontend-disabled/$fast_id" ] &&
+				   [ -d "$fast_managed_dir" ] && [ ! -L "$fast_managed_dir" ] &&
+				   [ -f "$fast_managed_dir/baseos-frontend.conf" ] &&
+				   [ -f "$fast_managed_prof" ] &&
+				   baseos_frontend_load_package "$SD" "$fast_managed_dir" "$fast_managed_prof" &&
+				   [ "${BASEOS_PACKAGE_KIND:-managed}" != compat ] &&
+				   [ "$BASEOS_ADAPTER_ID" = "$fast_id" ]; then
+					SELECTED=$fast_id
+					FRONTEND_NAME=$BASEOS_FRONTEND_NAME
+					FRONTEND_PACKAGE_ID=$BASEOS_PACKAGE_ID
+					FRONTEND_PROFILE_ID=$BASEOS_PROFILE_ID
+					FRONTEND_PACKAGE_DIR=$fast_managed_dir
+					FRONTEND_PROGRAM_ROOT=$FRONTEND_PACKAGE_DIR
+					[ ! -d "$FRONTEND_PROGRAM_ROOT/payload" ] || FRONTEND_PROGRAM_ROOT=$FRONTEND_PROGRAM_ROOT/payload
+					FRONTEND_PROFILE_DEFAULTS=$BASEOS_PROFILE_CONFIG
+					FRONTEND_PRIORITY=$BASEOS_ADAPTER_PRIORITY
+					FRONTEND_CATALOG_KIND=managed
+					FRONTEND_PATHMAP_ID=$BASEOS_PACKAGE_ID
+					FRONTEND_PACKAGE_MODE=yes
+					BASEOS_COMPAT_PROGRAM_DIR=
+					LAUNCH=$fast_managed_dir/launch.sh
+					FRONTEND=baseos
+					LAUNCH_TYPE=script
+					fast_ok=yes
+				elif [ ! -e "$SD/.baseos/compat-disabled/$fast_pkg" ] &&
+				     [ -d "$fast_compat_dir" ] && [ ! -L "$fast_compat_dir" ] &&
+				     [ -f "$fast_compat_dir/baseos-frontend.conf" ] &&
+				     [ -f "$fast_compat_prof" ] &&
+				     baseos_frontend_load_package "$SD" "$fast_compat_dir" "$fast_compat_prof" &&
+				     [ "${BASEOS_PACKAGE_KIND:-managed}" = compat ] &&
+				     [ "$BASEOS_ADAPTER_ID" = "$fast_id" ] &&
+				     [ -n "${BASEOS_COMPAT_PROGRAM_DIR:-}" ] &&
+				     [ -d "$BASEOS_COMPAT_PROGRAM_DIR" ] && [ ! -L "$BASEOS_COMPAT_PROGRAM_DIR" ]; then
+					SELECTED=$fast_id
+					FRONTEND_NAME=$BASEOS_FRONTEND_NAME
+					FRONTEND_PACKAGE_ID=$BASEOS_PACKAGE_ID
+					FRONTEND_PROFILE_ID=$BASEOS_PROFILE_ID
+					FRONTEND_PACKAGE_DIR=$BASEOS_COMPAT_PROGRAM_DIR
+					FRONTEND_PROGRAM_ROOT=$BASEOS_COMPAT_PROGRAM_DIR
+					FRONTEND_PROFILE_DEFAULTS=$BASEOS_PROFILE_CONFIG
+					FRONTEND_PRIORITY=$BASEOS_ADAPTER_PRIORITY
+					FRONTEND_CATALOG_KIND=compat
+					FRONTEND_PATHMAP_ID=$BASEOS_PACKAGE_ID
+					FRONTEND_PACKAGE_MODE=yes
+					LAUNCH=$fast_compat_dir/launch.sh
+					FRONTEND=baseos
+					LAUNCH_TYPE=script
+					fast_ok=yes
+				fi
+			fi
+			;;
+		*)
+			if baseos_frontend_valid_id "$fast_id" &&
+			   [ ! -e "$SD/.baseos/frontends-disabled/$fast_id" ]; then
+				for fast_legacy_parent in "$SD/.baseos/frontends" "$SD/baseos/frontends"; do
+					fast_legacy_dir=$fast_legacy_parent/$fast_id
+					[ -d "$fast_legacy_dir" ] && [ ! -L "$fast_legacy_dir" ] || continue
+					[ -f "$fast_legacy_dir/launch.sh" ] && [ ! -L "$fast_legacy_dir/launch.sh" ] || continue
+					[ ! -L "$fast_legacy_dir/manifest.conf" ] || continue
+					baseos_frontend_load_manifest "$fast_legacy_dir" || continue
+					[ "$BASEOS_ADAPTER_ID" = "$fast_id" ] || continue
+					SELECTED=$fast_id
+					FRONTEND_NAME=$BASEOS_FRONTEND_NAME
+					FRONTEND_PACKAGE_ID=$fast_id
+					FRONTEND_PROFILE_ID=legacy
+					FRONTEND_PACKAGE_DIR=$fast_legacy_dir
+					FRONTEND_PROGRAM_ROOT=$SD
+					if [ -f "$fast_legacy_dir/manifest.conf" ]; then
+						FRONTEND_PROFILE_DEFAULTS=$fast_legacy_dir/manifest.conf
+					else
+						FRONTEND_PROFILE_DEFAULTS=$fast_legacy_dir/launch.sh
+					fi
+					FRONTEND_PRIORITY=$BASEOS_ADAPTER_PRIORITY
+					FRONTEND_CATALOG_KIND=legacy-adapter
+					FRONTEND_PATHMAP_ID=$fast_id
+					FRONTEND_PACKAGE_MODE=no
+					BASEOS_COMPAT_PROGRAM_DIR=
+					LAUNCH=$fast_legacy_dir/launch.sh
+					FRONTEND=baseos
+					LAUNCH_TYPE=script
+					fast_ok=yes
+					break
+				done
+			fi
+			;;
+	esac
+	if [ "$fast_ok" = yes ]; then
+		FRONTEND_CATALOG_SELECTED=yes
+		BASEOS_FRONTEND_ID=$SELECTED
+		BASEOS_FRONTEND_ROOT=$SD
+		BASEOS_CARD_ROOT=$SD
+		BASEOS_FRONTEND_PROGRAM_ROOT=$FRONTEND_PROGRAM_ROOT
+		BASEOS_FRONTEND_PATHMAP_ID=$FRONTEND_PATHMAP_ID
+		BASEOS_INSTANCE_ID=$SELECTED
+		BASEOS_INSTANCE_DIR=$SD/.baseos/instances/$SELECTED
+		BASEOS_DATA_DIR=$BASEOS_INSTANCE_DIR/data
+		BASEOS_USERDATA_DIR=$BASEOS_INSTANCE_DIR/userdata
+		BASEOS_CONFIG_DIR=$BASEOS_INSTANCE_DIR/config
+		BASEOS_FAVORITES_DIR=$BASEOS_INSTANCE_DIR/favorites
+		BASEOS_RECENTS_DIR=$BASEOS_INSTANCE_DIR/recents
+		BASEOS_PROFILE_CONFIG=$BASEOS_CONFIG_DIR/profile.conf
+		BASEOS_GAMES_DIR=$SD/Games
+		BASEOS_SAVES_DIR=$SD/Saves
+		BASEOS_BIOS_DIR=$SD/Bios
+		BASEOS_CHEATS_DIR=$SD/Cheats
+		BASEOS_OVERLAYS_DIR=$SD/Overlays
+		BASEOS_SHADERS_DIR=$SD/Shaders
+		mkdir -p "$SD/Games" "$SD/Saves" "$SD/Bios" "$SD/Cheats" \
+			"$SD/Overlays" "$SD/Shaders" \
+			"$BASEOS_CONFIG_DIR" "$BASEOS_INSTANCE_DIR/cache" \
+			"$BASEOS_INSTANCE_DIR/states" "$BASEOS_INSTANCE_DIR/database" \
+			"$BASEOS_INSTANCE_DIR/assets" "$BASEOS_INSTANCE_DIR/logs" \
+			"$BASEOS_FAVORITES_DIR" "$BASEOS_RECENTS_DIR" \
+			"$BASEOS_DATA_DIR" "$BASEOS_USERDATA_DIR" 2>/dev/null || :
+		if [ -n "$FRONTEND_PROFILE_DEFAULTS" ] && [ -f "$FRONTEND_PROFILE_DEFAULTS" ] &&
+		   [ ! -s "$BASEOS_PROFILE_CONFIG" ]; then
+			cp "$FRONTEND_PROFILE_DEFAULTS" "$BASEOS_PROFILE_CONFIG" 2>/dev/null || :
+		fi
+		BASEOS_PROFILE_DEFAULTS=$FRONTEND_PROFILE_DEFAULTS
+		BASEOS_LAUNCHER=$LAUNCH
+		export BASEOS_FRONTEND_ID BASEOS_FRONTEND_ROOT BASEOS_CARD_ROOT
+		export BASEOS_FRONTEND_PROGRAM_ROOT BASEOS_FRONTEND_PATHMAP_ID
+		export BASEOS_INSTANCE_ID BASEOS_INSTANCE_DIR BASEOS_DATA_DIR BASEOS_USERDATA_DIR
+		export BASEOS_CONFIG_DIR BASEOS_FAVORITES_DIR BASEOS_RECENTS_DIR
+		export BASEOS_PACKAGE_ID BASEOS_PROFILE_ID BASEOS_PACKAGE_DIR
+		export BASEOS_PROFILE_CONFIG BASEOS_PROFILE_DEFAULTS BASEOS_COMPAT_PROGRAM_DIR
+		export BASEOS_GAMES_DIR BASEOS_SAVES_DIR BASEOS_BIOS_DIR BASEOS_CHEATS_DIR
+		export BASEOS_OVERLAYS_DIR BASEOS_SHADERS_DIR BASEOS_LAUNCHER
+
+		if [ -x /usr/sbin/baseos-frontend-paths ]; then
+			fast_pathmap=$SD/.baseos/frontend-paths/$FRONTEND_PATHMAP_ID.conf
+			if { [ -s "$fast_pathmap" ] && [ ! -L "$fast_pathmap" ] &&
+			     [ ! "$FRONTEND_PROGRAM_ROOT" -nt "$fast_pathmap" ]; } ||
+			   /usr/sbin/baseos-frontend-paths scan "$SD" "$FRONTEND_PATHMAP_ID" \
+					"$FRONTEND_PROGRAM_ROOT" >/dev/null 2>&1; then
+				BASEOS_FRONTEND_PATHMAP=$fast_pathmap
+				export BASEOS_FRONTEND_PATHMAP
+				if /usr/sbin/baseos-frontend-paths apply "$SD" "$FRONTEND_PROGRAM_ROOT" \
+					"$BASEOS_FRONTEND_PATHMAP" "$BASEOS_USERDATA_DIR" "$BASEOS_INSTANCE_DIR" >/dev/null 2>&1; then
+					log "shared Games/Saves and per-profile userdata paths applied for $SELECTED"
+				else
+					log "WARNING: frontend path map could not be applied for $SELECTED"
+				fi
+			fi
+		fi
+		log "fast-selected BaseOS frontend profile $SELECTED ($FRONTEND_CATALOG_KIND, priority=$FRONTEND_PRIORITY)"
+	fi
+fi
+
 # Compatibility wrappers are BaseOS sidecars; no frontend files are rewritten.
-if [ -x /usr/sbin/baseos-frontend-manager ] &&
+if [ "$FRONTEND_CATALOG_SELECTED" != yes ] && [ -x /usr/sbin/baseos-frontend-manager ] &&
    BASEOS_FRONTEND_CONFIG="$BASEOS_FRONTEND_CONFIG" \
 		BASEOS_FRONTEND_TF1=$SD BASEOS_FRONTEND_TF2=$SD \
      /usr/sbin/baseos-frontend-manager catalog >/dev/null 2>&1; then
@@ -331,8 +498,11 @@ EOF
 				export BASEOS_OVERLAYS_DIR BASEOS_SHADERS_DIR BASEOS_LAUNCHER
 
 				if [ -x /usr/sbin/baseos-frontend-paths ] &&
-				   /usr/sbin/baseos-frontend-paths scan "$SD" "$FRONTEND_PATHMAP_ID" \
-						"$FRONTEND_PROGRAM_ROOT" >/dev/null 2>&1; then
+				   { { [ -s "$SD/.baseos/frontend-paths/$FRONTEND_PATHMAP_ID.conf" ] &&
+				       [ ! -L "$SD/.baseos/frontend-paths/$FRONTEND_PATHMAP_ID.conf" ] &&
+				       [ ! "$FRONTEND_PROGRAM_ROOT" -nt "$SD/.baseos/frontend-paths/$FRONTEND_PATHMAP_ID.conf" ]; } ||
+				     /usr/sbin/baseos-frontend-paths scan "$SD" "$FRONTEND_PATHMAP_ID" \
+						"$FRONTEND_PROGRAM_ROOT" >/dev/null 2>&1; }; then
 					BASEOS_FRONTEND_PATHMAP=$SD/.baseos/frontend-paths/$FRONTEND_PATHMAP_ID.conf
 					export BASEOS_FRONTEND_PATHMAP
 					if /usr/sbin/baseos-frontend-paths apply "$SD" "$FRONTEND_PROGRAM_ROOT" \

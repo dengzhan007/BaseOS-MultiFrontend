@@ -95,18 +95,20 @@ fi
 /bin/mkdir -p /var/lib /var/log /var/tmp /var/lib/alsa /var/lib/bluealsa /var/empty
 /bin/ln -s /run /var/run
 
-# GPU: the build strips debug data from the vendor module. Load it in the
-# background to overlap startup; frontend-session waits for /dev/mali0.
-/sbin/insmod /lib/modules/mali_kbase.ko 2>/dev/null &
-
 # Persistent state partition (p6, label "userdata"). It survives system
-# updates: an A/B slot flip only moves the rootfs partition.
+# updates: an A/B slot flip only moves the rootfs partition. Mount it before
+# loading the GPU module so its read does not contend with mmcblk0p6
+# mount on the same card.
 [ -d /data ] || /bin/mkdir -p /data
 if ! /bin/mount -t ext4 -o rw,noatime /dev/mmcblk0p6 /data 2>/dev/null; then
 	/bin/mount -t tmpfs tmpfs /data
 fi
 /bin/mkdir -p /data/bluetooth /data/bluealsa /data/dropbear
 /bin/ln -sfn /data/bluetooth /var/lib/bluetooth
+
+# GPU: the build strips debug data from the vendor module. Load it in the
+# background to overlap startup; frontend-session waits for /dev/mali0.
+/sbin/insmod /lib/modules/mali_kbase.ko 2>/dev/null &
 
 # Native loader health is independent of root-slot trial confirmation. Finish
 # it before either updater command can reboot; USB/no-frontend boots qualify.

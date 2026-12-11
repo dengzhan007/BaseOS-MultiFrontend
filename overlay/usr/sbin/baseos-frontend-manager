@@ -15,7 +15,11 @@ valid_profile_id() { baseos_frontend_valid_id "$1" && [ "${#1}" -le 22 ]; }
 run_compat_scan() {
   compat_tool=${BASEOS_COMPAT_TOOL:-/usr/sbin/baseos-frontend-compat}
   [ -f "$compat_tool" ] || return 0
-  /bin/sh "$compat_tool" scan "$TF2" "$TF1"
+  if [ "$TF2" = "$TF1" ]; then
+    /bin/sh "$compat_tool" scan "$TF1"
+  else
+    /bin/sh "$compat_tool" scan "$TF2" "$TF1"
+  fi
 }
 
 append_legacy_adapters() {
@@ -88,6 +92,10 @@ generate_catalog_path_maps() {
       *) continue ;;
     esac
     [ -d "$gpm_program" ] && [ ! -L "$gpm_program" ] || continue
+    gpm_map_file=$gpm_card/.baseos/frontend-paths/$gpm_map_id.conf
+    if [ -s "$gpm_map_file" ] && [ ! -L "$gpm_map_file" ] && [ ! "$gpm_program" -nt "$gpm_map_file" ]; then
+      continue
+    fi
     /usr/sbin/baseos-frontend-paths scan "$gpm_card" "$gpm_map_id" "$gpm_program" >/dev/null 2>&1 ||
       echo "WARNING: could not generate frontend path map for $gpm_map_id" >&2
   done < "$CATALOG"
@@ -97,7 +105,10 @@ build_catalog() {
   run_compat_scan || echo "WARNING: compatibility scan failed" >&2
   catalog_tmp=$CATALOG.$$
   : > "$catalog_tmp"
+  catalog_seen_roots="|"
   for catalog_root in "$TF2" "$TF1"; do
+    case "$catalog_seen_roots" in *"|$catalog_root|"*) continue ;; esac
+    catalog_seen_roots="${catalog_seen_roots}${catalog_root}|"
     for catalog_parent in "$catalog_root/Frontends" "$catalog_root/.baseos/compat"; do
       [ -d "$catalog_parent" ] || continue
       for catalog_package in "$catalog_parent"/*; do

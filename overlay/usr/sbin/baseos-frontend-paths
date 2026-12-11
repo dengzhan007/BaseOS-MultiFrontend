@@ -415,15 +415,20 @@ add_alias() {
   fi
   # Try a symlink first on filesystems that support it. Persist cleanup
   # intent before activation so power loss cannot strand a created symlink.
-  # The user-data partition is commonly exFAT, whose standard Linux driver has
-  # no symlink operation; in that case use a transient bind mount instead.
-  printf 'A|%s|%s\n' "$aa_name" "$aa_source" >> "$aa_state"
-  sync
-  if ln -s "$aa_source" "$aa_path"; then
-    log "mapped $aa_path -> $aa_source"
-    return 0
+  # The user-data partition is commonly FAT/exFAT, whose Linux driver has no
+  # symlink operation; remember that failure within this apply_map run so later
+  # aliases go straight to bind mounts without extra sync/sed/mv cycles.
+  if [ "${AP_SYMLINK_SUPPORTED:-unknown}" != no ]; then
+    printf 'A|%s|%s\n' "$aa_name" "$aa_source" >> "$aa_state"
+    sync
+    if ln -s "$aa_source" "$aa_path"; then
+      AP_SYMLINK_SUPPORTED=yes
+      log "mapped $aa_path -> $aa_source"
+      return 0
+    fi
+    AP_SYMLINK_SUPPORTED=no
+    sed '$d' "$aa_state" > "$aa_state.tmp" && mv -f "$aa_state.tmp" "$aa_state" || return 1
   fi
-  sed '$d' "$aa_state" > "$aa_state.tmp" && mv -f "$aa_state.tmp" "$aa_state" || return 1
 
   if [ -e "$aa_path" ] || [ -L "$aa_path" ]; then
     log "path alias fallback blocked by existing destination $aa_path"
@@ -492,6 +497,7 @@ find_shared_cores() {
 
 apply_map() {
   ap_root=$1 ap_program=$2 ap_map=$3 ap_userdata=${4:-}
+  AP_SYMLINK_SUPPORTED=unknown
   safe_dir "$ap_root" || return 1
   safe_dir "$ap_program" || return 1
   [ -f "$ap_map" ] && [ ! -L "$ap_map" ] || return 1
@@ -601,6 +607,7 @@ apply_map() {
   # Explicit per-frontend shared mappings use repeated entries:
   # shared_map=FRONTEND_PRIVATE_DIR:BASEOS_SHARED_DIR
   # Only canonical BaseOS shared roots are accepted as destinations.
+  ap_shared_sources="|"
   while IFS= read -r ap_map_line || [ -n "$ap_map_line" ]; do
     case "$ap_map_line" in
       shared_map=*)
@@ -638,6 +645,7 @@ apply_map() {
             rm -f "$ap_state"
             return 1
           }
+        ap_shared_sources="${ap_shared_sources}${ap_private_name}|"
         add_alias "$ap_root" "$ap_private_name" "$ap_root/$ap_shared_name" "$ap_state" || return 1
         ;;
     esac
@@ -658,14 +666,9 @@ apply_map() {
       log "skipping private directory with unsupported name: $ap_private_name"
       continue
     }
-    if grep -F -x -q "shared_map=$ap_private_name:Games" "$ap_map" ||
-       grep -F -x -q "shared_map=$ap_private_name:Saves" "$ap_map" ||
-       grep -F -x -q "shared_map=$ap_private_name:Bios" "$ap_map" ||
-       grep -F -x -q "shared_map=$ap_private_name:Cheats" "$ap_map" ||
-       grep -F -x -q "shared_map=$ap_private_name:Overlays" "$ap_map" ||
-       grep -F -x -q "shared_map=$ap_private_name:Shaders" "$ap_map"; then
-      continue
-    fi
+    case "$ap_shared_sources" in
+      *"|$ap_private_name|"*) continue ;;
+    esac
     add_alias "$ap_root" "$ap_private_name" "$ap_private_dir" "$ap_state"
   done
   if [ -n "$ap_cores" ]; then
