@@ -101,12 +101,22 @@ fi
 # updates: an A/B slot flip only moves the rootfs partition. Mount it before
 # loading the GPU module so its read does not contend with mmcblk0p6
 # mount on the same card.
+# Mount /data read-only during early boot so ext4 never issues the card's first
+# flash write on the critical path (a consumer TF card's first write after
+# power-on can trigger 700-900 ms of internal FTL/GC stall). Normal boot only
+# reads /data; it is remounted rw in the background after the first UI frame.
 [ -d /data ] || /bin/mkdir -p /data
+data_rw=0
+ensure_data_rw() {
+	[ "$data_rw" -eq 1 ] && return 0
+	/bin/mount -o remount,rw,noatime /data 2>/dev/null || :
+	data_rw=1
+}
 echo 'baseos: rcS before p6 mount' > /dev/kmsg 2>/dev/null || :
-if ! /bin/mount -t ext4 -o rw,noatime /dev/mmcblk0p6 /data 2>/dev/null; then
+if ! /bin/mount -t ext4 -o ro,noatime /dev/mmcblk0p6 /data 2>/dev/null; then
 	/bin/mount -t tmpfs tmpfs /data
+	data_rw=1
 fi
-/bin/mkdir -p /data/bluetooth /data/bluealsa /data/dropbear
 /bin/ln -sfn /data/bluetooth /var/lib/bluetooth
 
 # GPU: the build strips debug data from the vendor module. Load it in the
@@ -125,6 +135,7 @@ if [ -e /sys/firmware/devicetree/base/chosen/baseos,native-boot ]; then
 		case "$native_health" in *'mismatched generation'*)
 			native_health="$native_health (expected on the first start after an update: the fast loader on the card is the earlier version's; the stock start that follows installs the new one)" ;;
 		esac
+		ensure_data_rw
 		read -r native_up _ < /proc/uptime 2>/dev/null || native_up=0
 		[ ! -d /data/boot-native-v1 ] \
 			|| printf 'native: a fast start reached Linux but failed its health check (%s s): %s\n' \
@@ -144,7 +155,7 @@ fi
 # A freshly updated slot is on trial until a frontend session starts. Count the
 # boots that never got that far and restore the previous slot if this one
 # cannot. No-op unless an update is in its trial window.
-[ -f /data/update/state ] && [ -x /usr/sbin/baseos-update ] && /usr/sbin/baseos-update boot-check
+[ -f /data/update/state ] && [ -x /usr/sbin/baseos-update ] && { ensure_data_rw; /usr/sbin/baseos-update boot-check; }
 
 # Restore the selected timezone and deferred NTP daemon without spawning a
 # shell wrapper on the hot path. /etc/localtime symlinks into /run/localtime.
@@ -283,6 +294,7 @@ if [ -s /data/machine-id ]; then
 else
 	/usr/bin/dbus-uuidgen > /run/machine-id 2>/dev/null \
 		|| /bin/tr -d - < /proc/sys/kernel/random/uuid > /run/machine-id
+	ensure_data_rw
 	/bin/cp /run/machine-id /data/machine-id 2>/dev/null
 fi
 /bin/mkdir -p /run/dbus /var/lib/dbus
@@ -355,8 +367,10 @@ if { [ "$USB_STORAGE_REQUESTED" -eq 1 ] || [ -e /run/boot-menu-held ] || /usr/sb
 	&& [ -x /usr/sbin/usb-storage-mode ] \
 	&& /usr/sbin/usb-storage-mode prepare; then
 	USB_STORAGE_MODE=1
+	ensure_data_rw
 	[ "$USB_STORAGE_REQUESTED" -eq 0 ] || { /bin/rm -f /data/usb-storage-next-boot; /bin/sync; }
 elif [ "$USB_STORAGE_REQUESTED" -eq 1 ]; then
+	ensure_data_rw
 	/bin/rm -f /data/usb-storage-next-boot
 	echo 'baseos: requested USB storage mode could not safely claim the data device' > /dev/kmsg
 fi
@@ -433,7 +447,7 @@ if [ "$USB_STORAGE_MODE" -eq 0 ] && [ -x /usr/sbin/baseos-update ]; then
 			break
 		done
 	fi
-	[ "$has_bosupd" -eq 0 ] || /usr/sbin/baseos-update apply
+	[ "$has_bosupd" -eq 0 ] || { ensure_data_rw; /usr/sbin/baseos-update apply; }
 fi
 if [ "$USB_STORAGE_MODE" -eq 0 ] && [ -f /usr/share/baseos/native/capsule.bin ] \
 	&& [ -x /usr/sbin/native-health ]; then
@@ -458,19 +472,20 @@ if [ "$USB_STORAGE_MODE" -eq 0 ] && [ -x /usr/sbin/baseos-startup-sound ]; then
 	/usr/sbin/baseos-startup-sound </dev/null >/run/startup-sound.log 2>&1 &
 fi
 
-# Dev image extras (serial getty is in inittab; delay SSH/ADB past first frame).
-if [ -x /etc/init.d/dev ]; then
-	(
-		if [ "$USB_STORAGE_MODE" -eq 0 ]; then
-			dev_w=0
-			while [ ! -s /run/boot-first-frame ] && [ "$dev_w" -lt 24 ]; do
-				sleep 0.25 2>/dev/null || sleep 1
-				dev_w=$((dev_w + 1))
-			done
-			[ -s /run/boot-first-frame ] && sleep 2
-		fi
-		/etc/init.d/dev
-	) &
-fi
+# Deferred post-first-frame finish: remount /data rw (off the boot critical path)
+# and start dev image extras (SSH/ADB) after the UI grace window.
+(
+	if [ "$USB_STORAGE_MODE" -eq 0 ]; then
+		dev_w=0
+		while [ ! -s /run/boot-first-frame ] && [ "$dev_w" -lt 24 ]; do
+			sleep 0.25 2>/dev/null || sleep 1
+			dev_w=$((dev_w + 1))
+		done
+		[ -s /run/boot-first-frame ] && sleep 2
+	fi
+	/bin/mount -o remount,rw,noatime /data 2>/dev/null || :
+	/bin/mkdir -p /data/bluetooth /data/bluealsa /data/dropbear 2>/dev/null || :
+	[ -x /etc/init.d/dev ] && /etc/init.d/dev
+) &
 
 : # rcS must succeed; init proceeds to respawn frontend-session
