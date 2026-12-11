@@ -318,6 +318,7 @@ cleanup_aliases() {
   ca_dir=$ca_root/.baseos/frontend-paths
   ca_state=$(state_file "$ca_root")
   [ -f "$ca_state" ] && [ ! -L "$ca_state" ] || return 0
+  ca_mounts=$(cat /proc/mounts 2>/dev/null || :)
   ca_failed=no
   while IFS='|' read -r ca_type ca_name ca_source; do
     [ -n "$ca_type" ] || continue
@@ -343,7 +344,7 @@ cleanup_aliases() {
         ;;
       M)
         case "$ca_name" in "$ca_root"/*) ;; *) continue ;; esac
-        if grep -F -q " $ca_name " /proc/mounts; then
+        if case "$ca_mounts" in *" $ca_name "*) true ;; *) false ;; esac; then
           umount "$ca_name" 2>/dev/null || {
             log "WARNING: could not unmount shared-core view $ca_name"
             ca_failed=yes
@@ -356,7 +357,7 @@ cleanup_aliases() {
         # Bind-mounted card-root aliases are used on filesystems such as the
         # standard Linux exFAT driver that do not implement symbolic links.
         case "$ca_name" in "$ca_root"/*) ;; *) continue ;; esac
-        if grep -F -q " $ca_name " /proc/mounts; then
+        if case "$ca_mounts" in *" $ca_name "*) true ;; *) false ;; esac; then
           umount "$ca_name" 2>/dev/null || {
             log "WARNING: could not unmount frontend path alias $ca_name"
             ca_failed=yes
@@ -423,6 +424,7 @@ add_alias() {
     printf 'A|%s|%s\n' "$aa_name" "$aa_source" >> "$aa_state"
     if ln -s "$aa_source" "$aa_path"; then
       AP_SYMLINK_SUPPORTED=yes
+      AP_NEEDS_SYNC=yes
       log "mapped $aa_path -> $aa_source"
       return 0
     fi
@@ -496,6 +498,7 @@ find_shared_cores() {
 apply_map() {
   ap_root=$1 ap_program=$2 ap_map=$3 ap_userdata=${4:-}
   AP_SYMLINK_SUPPORTED=unknown
+  AP_NEEDS_SYNC=no
   safe_dir "$ap_root" || return 1
   safe_dir "$ap_program" || return 1
   [ -f "$ap_map" ] && [ ! -L "$ap_map" ] || return 1
@@ -503,8 +506,13 @@ apply_map() {
   case "$ap_program" in "$ap_root"|"$ap_root"/*) ;; *) echo "frontend program path is outside its selected card" >&2; return 1 ;; esac
   cleanup_aliases "$ap_root" || return 1
 
-  mkdir -p "$ap_root/.baseos/frontend-paths" "$ap_root/Games" "$ap_root/Saves" \
-    "$ap_root/Bios" "$ap_root/Cheats" "$ap_root/Overlays" "$ap_root/Shaders" || return 1
+  if [ ! -d "$ap_root/.baseos/frontend-paths" ] || [ ! -d "$ap_root/Games" ] ||
+     [ ! -d "$ap_root/Saves" ] || [ ! -d "$ap_root/Bios" ] ||
+     [ ! -d "$ap_root/Cheats" ] || [ ! -d "$ap_root/Overlays" ] ||
+     [ ! -d "$ap_root/Shaders" ]; then
+    mkdir -p "$ap_root/.baseos/frontend-paths" "$ap_root/Games" "$ap_root/Saves" \
+      "$ap_root/Bios" "$ap_root/Cheats" "$ap_root/Overlays" "$ap_root/Shaders" || return 1
+  fi
   ap_state=$(state_file "$ap_root")
   [ ! -L "$ap_state" ] || { echo "refusing symlinked active path-map state" >&2; return 1; }
   : > "$ap_state"
@@ -586,8 +594,8 @@ apply_map() {
   # spellings as temporary aliases without requiring frontend name detection.
   if [ "$ap_games" = Games ]; then
     add_alias "$ap_root" Roms "$ap_root/Games" "$ap_state"
-    add_alias "$ap_root" ROMs "$ap_root/Games" "$ap_state"
-    add_alias "$ap_root" roms "$ap_root/Games" "$ap_state"
+    [ "$ap_root/ROMs" -ef "$ap_root/Roms" ] || add_alias "$ap_root" ROMs "$ap_root/Games" "$ap_state"
+    [ "$ap_root/roms" -ef "$ap_root/Roms" ] || add_alias "$ap_root" roms "$ap_root/Games" "$ap_state"
   fi
   add_alias "$ap_root" "$ap_saves" "$ap_root/Saves" "$ap_state"
   add_alias "$ap_root" "$ap_bios" "$ap_bios_source" "$ap_state"
@@ -605,6 +613,7 @@ apply_map() {
     if [ ! -e "$ap_frontend_config" ] && [ -d "$ap_root/$ap_config" ] &&
        [ ! -L "$ap_root/$ap_config" ]; then
       mv "$ap_root/$ap_config" "$ap_frontend_config" || return 1
+      AP_NEEDS_SYNC=yes
     fi
     mkdir -p "$ap_frontend_config" || return 1
     add_alias "$ap_root" "$ap_config" "$ap_frontend_config" "$ap_state"
@@ -692,7 +701,7 @@ apply_map() {
     fi
   fi
   [ -s "$ap_state" ] || rm -f "$ap_state"
-  sync
+  [ "$AP_NEEDS_SYNC" = no ] || sync
   return 0
 }
 

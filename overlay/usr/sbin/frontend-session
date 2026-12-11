@@ -311,13 +311,16 @@ if [ "$CARD_MISSING" -eq 0 ] && [ "$FRONTEND_PREFERENCE" != auto ] &&
 		BASEOS_CHEATS_DIR=$SD/Cheats
 		BASEOS_OVERLAYS_DIR=$SD/Overlays
 		BASEOS_SHADERS_DIR=$SD/Shaders
-		mkdir -p "$SD/Games" "$SD/Saves" "$SD/Bios" "$SD/Cheats" \
-			"$SD/Overlays" "$SD/Shaders" \
-			"$BASEOS_CONFIG_DIR" "$BASEOS_INSTANCE_DIR/cache" \
-			"$BASEOS_INSTANCE_DIR/states" "$BASEOS_INSTANCE_DIR/database" \
-			"$BASEOS_INSTANCE_DIR/assets" "$BASEOS_INSTANCE_DIR/logs" \
-			"$BASEOS_FAVORITES_DIR" "$BASEOS_RECENTS_DIR" \
-			"$BASEOS_DATA_DIR" "$BASEOS_USERDATA_DIR" 2>/dev/null || :
+		if [ ! -d "$BASEOS_USERDATA_DIR" ] || [ ! -d "$BASEOS_CONFIG_DIR" ] ||
+		   [ ! -d "$SD/Games" ] || [ ! -d "$SD/Shaders" ]; then
+			mkdir -p "$SD/Games" "$SD/Saves" "$SD/Bios" "$SD/Cheats" \
+				"$SD/Overlays" "$SD/Shaders" \
+				"$BASEOS_CONFIG_DIR" "$BASEOS_INSTANCE_DIR/cache" \
+				"$BASEOS_INSTANCE_DIR/states" "$BASEOS_INSTANCE_DIR/database" \
+				"$BASEOS_INSTANCE_DIR/assets" "$BASEOS_INSTANCE_DIR/logs" \
+				"$BASEOS_FAVORITES_DIR" "$BASEOS_RECENTS_DIR" \
+				"$BASEOS_DATA_DIR" "$BASEOS_USERDATA_DIR" 2>/dev/null || :
+		fi
 		if [ -n "$FRONTEND_PROFILE_DEFAULTS" ] && [ -f "$FRONTEND_PROFILE_DEFAULTS" ] &&
 		   [ ! -s "$BASEOS_PROFILE_CONFIG" ]; then
 			cp "$FRONTEND_PROFILE_DEFAULTS" "$BASEOS_PROFILE_CONFIG" 2>/dev/null || :
