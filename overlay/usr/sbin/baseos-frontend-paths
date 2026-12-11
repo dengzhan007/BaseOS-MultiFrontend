@@ -17,13 +17,12 @@ valid_id() {
 }
 
 valid_target() {
+  # Keep spaces in legitimate frontend directory names, but reject path
+  # separators, traversal, and shell metacharacters without forking grep.
   case "$1" in
-    ''|.|..|/*|*..*) return 1 ;;
+    ''|.|..|/*|*..*|*[!A-Za-z0-9._\ -]*) return 1 ;;
   esac
   [ "${#1}" -le 64 ] || return 1
-  # Keep spaces in legitimate frontend directory names, but reject path
-  # separators and shell metacharacters before using the name as an alias.
-  printf '%s\n' "$1" | grep -Eq '^[A-Za-z0-9._ -]+$'
 }
 
 valid_core_target() {
@@ -392,10 +391,12 @@ add_alias() {
   [ "$aa_path" != "$aa_source" ] || return 0
   # FAT/exFAT is commonly case-insensitive: do not create a root alias whose
   # spelling differs only by case from the canonical shared directory.
-  aa_name_fold=$(printf '%s' "$aa_name" | tr 'A-Z' 'a-z')
   aa_source_base=${aa_source##*/}
-  aa_source_fold=$(printf '%s' "$aa_source_base" | tr 'A-Z' 'a-z')
-  [ "$aa_source" != "$aa_root/$aa_source_base" ] || [ "$aa_name_fold" != "$aa_source_fold" ] || return 0
+  if [ "$aa_source" = "$aa_root/$aa_source_base" ]; then
+    aa_name_fold=$(printf '%s' "$aa_name" | tr 'A-Z' 'a-z')
+    aa_source_fold=$(printf '%s' "$aa_source_base" | tr 'A-Z' 'a-z')
+    [ "$aa_name_fold" != "$aa_source_fold" ] || return 0
+  fi
   if [ -L "$aa_path" ]; then
     [ "$(readlink "$aa_path" 2>/dev/null || :)" = "$aa_source" ] && return 0
     log "path alias conflict: $aa_path is already a different symlink"
@@ -420,7 +421,6 @@ add_alias() {
   # aliases go straight to bind mounts without extra sync/sed/mv cycles.
   if [ "${AP_SYMLINK_SUPPORTED:-unknown}" != no ]; then
     printf 'A|%s|%s\n' "$aa_name" "$aa_source" >> "$aa_state"
-    sync
     if ln -s "$aa_source" "$aa_path"; then
       AP_SYMLINK_SUPPORTED=yes
       log "mapped $aa_path -> $aa_source"
@@ -439,7 +439,6 @@ add_alias() {
     rmdir "$aa_path" 2>/dev/null || :
     return 1
   }
-  sync
   if mount --bind "$aa_source" "$aa_path"; then
     log "bind-mounted $aa_path -> $aa_source"
     return 0
@@ -463,7 +462,6 @@ add_core_mount() {
   mkdir -p "${acm_target%/*}" "$acm_target" || return 1
   [ ! -L "$acm_target" ] || return 1
   printf 'M|%s|%s\n' "$acm_target" "$acm_source" >> "$acm_state"
-  sync
   if mount --bind "$acm_source" "$acm_target"; then
     log "shared BaseOS core library mounted at $acm_target (frontend files remain underneath)"
     return 0
@@ -511,23 +509,31 @@ apply_map() {
   [ ! -L "$ap_state" ] || { echo "refusing symlinked active path-map state" >&2; return 1; }
   : > "$ap_state"
 
-  ap_games=$(read_map_value "$ap_map" games_target Games)
-  ap_saves=$(read_map_value "$ap_map" saves_target Saves)
-  ap_bios=$(read_map_value "$ap_map" bios_target Bios)
-  ap_cheats=$(read_map_value "$ap_map" cheats_target Cheats)
-  ap_overlays=$(read_map_value "$ap_map" overlays_target Overlays)
-  ap_shaders=$(read_map_value "$ap_map" shaders_target Shaders)
-  ap_share_bios=$(read_map_value "$ap_map" share_bios yes)
-  ap_share_cheats=$(read_map_value "$ap_map" share_cheats yes)
-  ap_share_overlays=$(read_map_value "$ap_map" share_overlays yes)
-  ap_share_shaders=$(read_map_value "$ap_map" share_shaders yes)
-  ap_system=$(read_map_value "$ap_map" system_target "")
-  ap_tools=$(read_map_value "$ap_map" tools_target "")
-  ap_emus=$(read_map_value "$ap_map" emus_target "")
-  ap_runtime=$(read_map_value "$ap_map" runtime_target "")
-  ap_cores=$(read_map_value "$ap_map" cores_target "")
-  ap_userdata=$(read_map_value "$ap_map" userdata_target .userdata)
-  ap_config=$(read_map_value "$ap_map" config_target "")
+  ap_games=Games ap_saves=Saves ap_bios=Bios ap_cheats=Cheats
+  ap_overlays=Overlays ap_shaders=Shaders
+  ap_share_bios=yes ap_share_cheats=yes ap_share_overlays=yes ap_share_shaders=yes
+  ap_system= ap_tools= ap_emus= ap_runtime= ap_cores= ap_userdata=.userdata ap_config=
+  while IFS= read -r ap_kv || [ -n "$ap_kv" ]; do
+    case "$ap_kv" in
+      games_target=*) ap_games=${ap_kv#*=} ;;
+      saves_target=*) ap_saves=${ap_kv#*=} ;;
+      bios_target=*) ap_bios=${ap_kv#*=} ;;
+      cheats_target=*) ap_cheats=${ap_kv#*=} ;;
+      overlays_target=*) ap_overlays=${ap_kv#*=} ;;
+      shaders_target=*) ap_shaders=${ap_kv#*=} ;;
+      share_bios=*) ap_share_bios=${ap_kv#*=} ;;
+      share_cheats=*) ap_share_cheats=${ap_kv#*=} ;;
+      share_overlays=*) ap_share_overlays=${ap_kv#*=} ;;
+      share_shaders=*) ap_share_shaders=${ap_kv#*=} ;;
+      system_target=*) ap_system=${ap_kv#*=} ;;
+      tools_target=*) ap_tools=${ap_kv#*=} ;;
+      emus_target=*) ap_emus=${ap_kv#*=} ;;
+      runtime_target=*) ap_runtime=${ap_kv#*=} ;;
+      cores_target=*) ap_cores=${ap_kv#*=} ;;
+      userdata_target=*) ap_userdata=${ap_kv#*=} ;;
+      config_target=*) ap_config=${ap_kv#*=} ;;
+    esac
+  done < "$ap_map"
   ap_instance=${5:-}
   case "$ap_share_bios" in yes|no) ;; *) echo "invalid share_bios value" >&2; rm -f "$ap_state"; return 1 ;; esac
   case "$ap_share_cheats" in yes|no) ;; *) echo "invalid share_cheats value" >&2; rm -f "$ap_state"; return 1 ;; esac

@@ -14,4 +14,9 @@
 if [ -e /run/poweroff-requested ] && [ -x /usr/sbin/axp-off ]; then
 	/usr/sbin/axp-off --now
 fi
+# Cleanly unmount /data (ext4) and /mnt/sdcard before reboot so the next cold
+# boot does not spend 0.2-1.5 s replaying a dirty ext4 journal on mmcblk0p6.
+/bin/umount /data 2>/dev/null || /bin/mount -o remount,ro /data 2>/dev/null
+/bin/umount -l /mnt/sdcard 2>/dev/null || /bin/mount -o remount,ro /mnt/sdcard 2>/dev/null
 /bin/umount -a -r 2>/dev/null
+/bin/sync
