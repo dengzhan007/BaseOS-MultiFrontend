@@ -135,7 +135,7 @@ seed_shared_cores() {
   for ssc_frontend in "$ssc_root/Frontends"/*; do
     [ -d "$ssc_frontend" ] && [ ! -L "$ssc_frontend" ] || continue
     for ssc_system in .system SYSTEM System; do
-      for ssc_platform_dir in h700 h700 cores; do
+      for ssc_platform_dir in h700 cores; do
         if [ "$ssc_platform_dir" = cores ]; then
           ssc_candidate=$ssc_frontend/$ssc_system/cores
         else
@@ -273,15 +273,15 @@ scan_map() {
     printf 'cheats_target=%s\n' "$sm_cheats"
     printf 'overlays_target=%s\n' "$sm_overlays"
     printf 'shaders_target=%s\n' "$sm_shaders"
-    printf '%s\n' 'share_bios=yes' 'share_cheats=yes' "share_overlays=$sm_share_overlays" 'share_shaders=yes'
+    printf '%s\n' 'share_bios=yes' 'share_cheats=yes' "share_overlays=$sm_share_overlays" 'share_shaders=yes' 'share_cores=yes'
     [ -z "$sm_system" ] || printf 'system_target=%s\n' "$sm_system"
     [ -z "$sm_tools" ] || printf 'tools_target=%s\n' "$sm_tools"
     [ -z "$sm_emus" ] || printf 'emus_target=%s\n' "$sm_emus"
     [ -z "$sm_runtime" ] || printf 'runtime_target=%s\n' "$sm_runtime"
     [ -z "$sm_config" ] || printf 'config_target=%s\n' "$sm_config"
     [ -z "$sm_cores" ] || printf 'cores_target=%s\n' "$sm_cores"
-    printf '%s\\n' '# Map a frontend-private folder to a shared root (repeat as needed):'
-    printf '%s\\n' '# shared_map=media:Overlays' '# shared_map=cheatfiles:Cheats'
+    printf '%s\n' '# Map a frontend-private folder to a shared root (repeat as needed):'
+    printf '%s\n' '# shared_map=media:Overlays' '# shared_map=cheatfiles:Cheats'
     printf '%s\n' '# BaseOS creates temporary card-root aliases from these paths while this frontend runs.'
     printf '%s\n' '# Edit target values to change the frontend-facing directory names; rescans preserve this file.'
   } > "$sm_tmp"
@@ -345,7 +345,7 @@ cleanup_aliases() {
       M)
         case "$ca_name" in "$ca_root"/*) ;; *) continue ;; esac
         if case "$ca_mounts" in *" $ca_name "*) true ;; *) false ;; esac; then
-          umount "$ca_name" 2>/dev/null || {
+          umount "$ca_name" 2>/dev/null || umount -l "$ca_name" 2>/dev/null || {
             log "WARNING: could not unmount shared-core view $ca_name"
             ca_failed=yes
             continue
@@ -358,7 +358,7 @@ cleanup_aliases() {
         # standard Linux exFAT driver that do not implement symbolic links.
         case "$ca_name" in "$ca_root"/*) ;; *) continue ;; esac
         if case "$ca_mounts" in *" $ca_name "*) true ;; *) false ;; esac; then
-          umount "$ca_name" 2>/dev/null || {
+          umount "$ca_name" 2>/dev/null || umount -l "$ca_name" 2>/dev/null || {
             log "WARNING: could not unmount frontend path alias $ca_name"
             ca_failed=yes
             continue
@@ -399,9 +399,19 @@ add_alias() {
     [ "$aa_name_fold" != "$aa_source_fold" ] || return 0
   fi
   if [ -L "$aa_path" ]; then
-    [ "$(readlink "$aa_path" 2>/dev/null || :)" = "$aa_source" ] && return 0
-    log "path alias conflict: $aa_path is already a different symlink"
-    return 0
+    aa_existing=$(readlink "$aa_path" 2>/dev/null || :)
+    [ "$aa_existing" = "$aa_source" ] && return 0
+    if [ ! -e "$aa_path" ]; then
+      case "$aa_existing" in
+        "$aa_root/.baseos/"*|"$aa_root/Frontends/"*)
+          rm -f -- "$aa_path" 2>/dev/null || :
+          ;;
+      esac
+    fi
+    if [ -L "$aa_path" ]; then
+      log "path alias conflict: $aa_path is already a different symlink"
+      return 0
+    fi
   fi
   if [ -e "$aa_path" ]; then
     if [ -d "$aa_path" ] && placeholder_tree "$aa_path"; then
@@ -519,7 +529,7 @@ apply_map() {
 
   ap_games=Games ap_saves=Saves ap_bios=Bios ap_cheats=Cheats
   ap_overlays=Overlays ap_shaders=Shaders
-  ap_share_bios=yes ap_share_cheats=yes ap_share_overlays=yes ap_share_shaders=yes
+  ap_share_bios=yes ap_share_cheats=yes ap_share_overlays=yes ap_share_shaders=yes ap_share_cores=yes
   ap_system= ap_tools= ap_emus= ap_runtime= ap_cores= ap_userdata=.userdata ap_config=
   while IFS= read -r ap_kv || [ -n "$ap_kv" ]; do
     case "$ap_kv" in
@@ -533,6 +543,7 @@ apply_map() {
       share_cheats=*) ap_share_cheats=${ap_kv#*=} ;;
       share_overlays=*) ap_share_overlays=${ap_kv#*=} ;;
       share_shaders=*) ap_share_shaders=${ap_kv#*=} ;;
+      share_cores=*) ap_share_cores=${ap_kv#*=} ;;
       system_target=*) ap_system=${ap_kv#*=} ;;
       tools_target=*) ap_tools=${ap_kv#*=} ;;
       emus_target=*) ap_emus=${ap_kv#*=} ;;
@@ -547,6 +558,7 @@ apply_map() {
   case "$ap_share_cheats" in yes|no) ;; *) echo "invalid share_cheats value" >&2; rm -f "$ap_state"; return 1 ;; esac
   case "$ap_share_overlays" in yes|no) ;; *) echo "invalid share_overlays value" >&2; rm -f "$ap_state"; return 1 ;; esac
   case "$ap_share_shaders" in yes|no) ;; *) echo "invalid share_shaders value" >&2; rm -f "$ap_state"; return 1 ;; esac
+  case "$ap_share_cores" in yes|no) ;; *) echo "invalid share_cores value" >&2; rm -f "$ap_state"; return 1 ;; esac
   ap_bios_source=$ap_root/Bios
   ap_cheats_source=$ap_root/Cheats
   ap_overlays_source=$ap_root/Overlays
@@ -686,7 +698,7 @@ apply_map() {
     esac
     add_alias "$ap_root" "$ap_private_name" "$ap_private_dir" "$ap_state"
   done
-  if [ -n "$ap_cores" ]; then
+  if [ -n "$ap_cores" ] && [ "$ap_share_cores" = yes ]; then
     ap_core_platform=$(core_platform "$ap_cores" || :)
     if [ -n "$ap_core_platform" ]; then
       seed_shared_cores "$ap_root" "$ap_program" "$ap_cores" "$ap_core_platform" || :
