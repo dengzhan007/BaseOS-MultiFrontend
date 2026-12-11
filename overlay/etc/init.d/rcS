@@ -447,7 +447,7 @@ if [ "$USB_STORAGE_MODE" -eq 0 ] && [ -x /usr/sbin/baseos-update ]; then
 			break
 		done
 	fi
-	[ "$has_bosupd" -eq 0 ] || { ensure_data_rw; /usr/sbin/baseos-update apply; }
+	[ "$has_bosupd" -eq 0 ] || { /bin/mount -o remount,rw,noatime /data 2>/dev/null || :; /usr/sbin/baseos-update apply; }
 fi
 if [ "$USB_STORAGE_MODE" -eq 0 ] && [ -f /usr/share/baseos/native/capsule.bin ] \
 	&& [ -x /usr/sbin/native-health ]; then
