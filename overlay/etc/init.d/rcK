@@ -8,20 +8,26 @@
 /sbin/swapoff -a 2>/dev/null
 /bin/sync
 
+# Remove active runtime frontend path aliases before unmounting /mnt/sdcard so
+# clean poweroff/reboot does not leave stale mountpoint dirs on the card root
+# and /mnt/sdcard can be cleanly unmounted (clearing the FAT dirty bit).
+if [ -x /usr/sbin/baseos-frontend-paths ] && [ -f /mnt/sdcard/.baseos/frontend-paths/active ]; then
+	/usr/sbin/baseos-frontend-paths cleanup /mnt/sdcard 2>/dev/null || :
+fi
+
+# Cleanly unmount /data (ext4) and /mnt/sdcard BEFORE axp-off cuts PMIC power
+# or BusyBox reboots, so the next cold boot never spends 0.03-1.33 s replaying
+# a dirty ext4 journal on mmcblk0p6 or complaining about dirty FAT on mmcblk0p7.
+/bin/umount /data 2>/dev/null || /bin/mount -o remount,ro /data 2>/dev/null
+/bin/umount /mnt/sdcard 2>/dev/null || /bin/mount -o remount,ro /mnt/sdcard 2>/dev/null || /bin/umount -l /mnt/sdcard 2>/dev/null
+/bin/sync
+
 # The marker distinguishes poweroff from reboot. axp-off checks the PMIC and
 # requires every persistent filesystem (including /) to be read-only before
 # cutting power. Any refusal returns to BusyBox's normal kernel shutdown.
 if [ -e /run/poweroff-requested ] && [ -x /usr/sbin/axp-off ]; then
 	/usr/sbin/axp-off --now
 fi
-# Remove active runtime frontend path aliases before unmounting /mnt/sdcard so
-# clean poweroff/reboot does not leave stale mountpoint dirs on the card root.
-if [ -x /usr/sbin/baseos-frontend-paths ] && [ -f /mnt/sdcard/.baseos/frontend-paths/active ]; then
-	/usr/sbin/baseos-frontend-paths cleanup /mnt/sdcard 2>/dev/null || :
-fi
-# Cleanly unmount /data (ext4) and /mnt/sdcard before reboot so the next cold
-# boot does not spend 0.2-1.5 s replaying a dirty ext4 journal on mmcblk0p6.
-/bin/umount /data 2>/dev/null || /bin/mount -o remount,ro /data 2>/dev/null
-/bin/umount /mnt/sdcard 2>/dev/null || /bin/mount -o remount,ro /mnt/sdcard 2>/dev/null || /bin/umount -l /mnt/sdcard 2>/dev/null
+
 /bin/umount -a -r 2>/dev/null
 /bin/sync
