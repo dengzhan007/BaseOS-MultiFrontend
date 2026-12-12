@@ -196,6 +196,14 @@ if [ ! -e /run/baseos-frontend-selector-boot-checked ]; then
 		fi
 	fi
 fi
+# Also honour a one-time selection written when the user left the diagnostics
+# screen via the frontend selector after a previous frontend exited.
+if [ -s /run/baseos-frontend-selection ]; then
+	read -r FRONTEND_PREFERENCE < /run/baseos-frontend-selection || FRONTEND_PREFERENCE=auto
+	rm -f /run/baseos-frontend-selection
+	[ -n "$FRONTEND_PREFERENCE" ] || FRONTEND_PREFERENCE=auto
+	log "one-time frontend selection: $FRONTEND_PREFERENCE"
+fi
 # Fast-path for normal boots with an explicit frontend_id: resolve the
 # configured package/profile or legacy adapter directly without scanning every
 # frontend on the card. Any miss, disabled entry, or validation failure falls
@@ -616,12 +624,14 @@ if [ "$CARD_MISSING" -eq 0 ] && [ -f "$LAUNCH" ]; then
 	fi
 	log "frontend $SELECTED exited with status $frontend_status; returning to diagnostics"
 	if [ -x /usr/sbin/baseos-control-center ]; then
+		rm -f /run/baseos-frontend-selection
 		BASEOS_FRONTEND_CONFIG="$BASEOS_FRONTEND_CONFIG" \
 		BASEOS_FRONTEND_TF1=$SD BASEOS_FRONTEND_TF2=$SD \
 			/usr/sbin/baseos-frontend-manager catalog >/dev/null 2>&1 || :
 		BASEOS_FRONTEND_CONFIG="$BASEOS_FRONTEND_CONFIG" /usr/sbin/baseos-control-center --diagnostics >/dev/null 2>&1 || :
-		# Let the user leave the diagnostics screen before init respawns the UI.
-		sleep 3
+		# If the user already picked a frontend from the selector, respawn
+		# immediately; otherwise pause briefly before init respawns the UI.
+		[ -s /run/baseos-frontend-selection ] || sleep 3
 	fi
 	exit "$frontend_status"
 fi

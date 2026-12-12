@@ -311,6 +311,12 @@ restore_shared_asset_root() {
   esac
 }
 
+is_mountpoint_active() {
+  ima_target=$1
+  [ -r /proc/mounts ] || return 1
+  awk -v t="$ima_target" '$2 == t { found=1; exit } END { exit !found }' /proc/mounts 2>/dev/null
+}
+
 cleanup_aliases() {
   ca_root=$1
   safe_dir "$ca_root" || return 1
@@ -318,16 +324,24 @@ cleanup_aliases() {
   ca_dir=$ca_root/.baseos/frontend-paths
   ca_state=$(state_file "$ca_root")
   [ -f "$ca_state" ] && [ ! -L "$ca_state" ] || return 0
-  ca_mounts=$(cat /proc/mounts 2>/dev/null || :)
+  # Unmount in LIFO order so nested shared-core mounts (M) detach before their
+  # parent card-root bind mounts (B), and keep only genuinely stuck entries so
+  # a single busy helper from a third-party frontend never wedges future boots.
+  ca_rev=$ca_state.rev.$$
+  ca_rem=$ca_state.rem.$$
+  awk '{ lines[NR] = $0 } END { for (i = NR; i >= 1; i--) print lines[i] }' "$ca_state" > "$ca_rev" 2>/dev/null || cp "$ca_state" "$ca_rev"
+  : > "$ca_rem"
   ca_failed=no
   while IFS='|' read -r ca_type ca_name ca_source; do
     [ -n "$ca_type" ] || continue
+    ca_raw="$ca_type|$ca_name|$ca_source"
     # Accept the original two-column alias state for cards that were updated
     # while a previous frontend session still had a map active.
     if [ -z "$ca_source" ]; then
       ca_source=$ca_name
       ca_name=$ca_type
       ca_type=A
+      ca_raw="A|$ca_name|$ca_source"
     fi
     case "$ca_type" in
       A)
@@ -344,12 +358,15 @@ cleanup_aliases() {
         ;;
       M)
         case "$ca_name" in "$ca_root"/*) ;; *) continue ;; esac
-        if case "$ca_mounts" in *" $ca_name "*) true ;; *) false ;; esac; then
-          umount "$ca_name" 2>/dev/null || umount -l "$ca_name" 2>/dev/null || {
+        if is_mountpoint_active "$ca_name"; then
+          umount "$ca_name" 2>/dev/null || umount -l "$ca_name" 2>/dev/null || :
+          if is_mountpoint_active "$ca_name"; then
             log "WARNING: could not unmount shared-core view $ca_name"
+            printf '%s
+' "$ca_raw" >> "$ca_rem"
             ca_failed=yes
             continue
-          }
+          fi
           log "unmounted shared-core view $ca_name"
         fi
         ;;
@@ -357,12 +374,15 @@ cleanup_aliases() {
         # Bind-mounted card-root aliases are used on filesystems such as the
         # standard Linux exFAT driver that do not implement symbolic links.
         case "$ca_name" in "$ca_root"/*) ;; *) continue ;; esac
-        if case "$ca_mounts" in *" $ca_name "*) true ;; *) false ;; esac; then
-          umount "$ca_name" 2>/dev/null || umount -l "$ca_name" 2>/dev/null || {
+        if is_mountpoint_active "$ca_name"; then
+          umount "$ca_name" 2>/dev/null || umount -l "$ca_name" 2>/dev/null || :
+          if is_mountpoint_active "$ca_name"; then
             log "WARNING: could not unmount frontend path alias $ca_name"
+            printf '%s
+' "$ca_raw" >> "$ca_rem"
             ca_failed=yes
             continue
-          }
+          fi
           log "unmounted frontend path alias $ca_name"
         fi
         # The mountpoint directory was created by add_alias. Once unmounted,
@@ -376,11 +396,18 @@ cleanup_aliases() {
         }
         ;;
     esac
-  done < "$ca_state"
+  done < "$ca_rev"
+  rm -f -- "$ca_rev"
   if [ "$ca_failed" = yes ]; then
+    if [ -s "$ca_rem" ]; then
+      awk '{ lines[NR] = $0 } END { for (i = NR; i >= 1; i--) print lines[i] }' "$ca_rem" > "$ca_state" 2>/dev/null || mv -f "$ca_rem" "$ca_state"
+    else
+      rm -f -- "$ca_state"
+    fi
+    rm -f -- "$ca_rem"
     return 1
   fi
-  rm -f -- "$ca_state"
+  rm -f -- "$ca_rem" "$ca_state"
   return 0
 }
 
@@ -514,7 +541,7 @@ apply_map() {
   [ -f "$ap_map" ] && [ ! -L "$ap_map" ] || return 1
   safe_baseos_path "$ap_root" || return 1
   case "$ap_program" in "$ap_root"|"$ap_root"/*) ;; *) echo "frontend program path is outside its selected card" >&2; return 1 ;; esac
-  cleanup_aliases "$ap_root" || return 1
+  cleanup_aliases "$ap_root" || log "WARNING: previous frontend aliases only partially cleaned; continuing path map apply"
 
   if [ ! -d "$ap_root/.baseos/frontend-paths" ] || [ ! -d "$ap_root/Games" ] ||
      [ ! -d "$ap_root/Saves" ] || [ ! -d "$ap_root/Bios" ] ||
@@ -525,7 +552,7 @@ apply_map() {
   fi
   ap_state=$(state_file "$ap_root")
   [ ! -L "$ap_state" ] || { echo "refusing symlinked active path-map state" >&2; return 1; }
-  : > "$ap_state"
+  [ -f "$ap_state" ] || : > "$ap_state"
 
   ap_games=Games ap_saves=Saves ap_bios=Bios ap_cheats=Cheats
   ap_overlays=Overlays ap_shaders=Shaders
