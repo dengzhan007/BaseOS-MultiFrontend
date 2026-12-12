@@ -48,7 +48,7 @@ static void resolve_paths(const char *override_dir) {
 #define SCALED_g_wav_path "/tmp/gba_boot_scaled.wav"
 #define MAX_ANIM_BYTES  (16u * 1024u * 1024u)
 #define MAX_WAV_BYTES   (8u * 1024u * 1024u)
-#define MAX_RUN_MS      5500
+#define MAX_RUN_MS      7000
 #define MAX_MASK_BYTES  (8u * 1024u * 1024u)
 
 static volatile sig_atomic_t g_stop = 0;
@@ -107,11 +107,19 @@ static void sleep_until_ns(int64_t target_ns) {
 	}
 }
 
+enum {
+	SHADER_NONE = 0,
+	SHADER_LCD3X = 1,
+	SHADER_GRID = 2,
+	SHADER_SCANLINES = 3,
+};
+
 typedef struct {
 	int mode_gba_bios;
 	int fast_resume_only;
 	int volume_fixed;
 	int fixed_volume;
+	int shader;
 } BootIntroConf;
 
 static void read_conf(BootIntroConf *cfg) {
@@ -119,6 +127,7 @@ static void read_conf(BootIntroConf *cfg) {
 	cfg->fast_resume_only = 0;
 	cfg->volume_fixed = 0;
 	cfg->fixed_volume = 50;
+	cfg->shader = SHADER_NONE;
 
 	FILE *fp = fopen(g_conf_path, "r");
 	if (!fp)
@@ -144,6 +153,11 @@ static void read_conf(BootIntroConf *cfg) {
 			cfg->fast_resume_only = (strcmp(v, "1") == 0 || strcmp(v, "true") == 0);
 		} else if (strcmp(k, "volume") == 0) {
 			cfg->fixed_volume = clampi(atoi(v), 0, 100);
+		} else if (strcmp(k, "shader") == 0) {
+			if (strcmp(v, "lcd3x") == 0) cfg->shader = SHADER_LCD3X;
+			else if (strcmp(v, "grid") == 0) cfg->shader = SHADER_GRID;
+			else if (strcmp(v, "scanlines") == 0) cfg->shader = SHADER_SCANLINES;
+			else cfg->shader = SHADER_NONE;
 		}
 	}
 	fclose(fp);
@@ -393,23 +407,51 @@ static uint32_t make_pixel(const struct fb_var_screeninfo *v, uint8_t r, uint8_t
 	return px;
 }
 
-static void build_rgb565_lut(uint32_t *lut, const struct fb_var_screeninfo *v) {
+static void build_rgb565_lut_scaled(
+	uint32_t *lut,
+	const struct fb_var_screeninfo *v,
+	uint32_t sr_scale,
+	uint32_t sg_scale,
+	uint32_t sb_scale
+) {
 	for (uint32_t c = 0; c < 65536u; c++) {
-		uint8_t r5 = (uint8_t)((c >> 11) & 31u);
-		uint8_t g6 = (uint8_t)((c >> 5) & 63u);
-		uint8_t b5 = (uint8_t)(c & 31u);
-		uint8_t r = (uint8_t)((r5 << 3) | (r5 >> 2));
-		uint8_t g = (uint8_t)((g6 << 2) | (g6 >> 4));
-		uint8_t b = (uint8_t)((b5 << 3) | (b5 >> 2));
-		lut[c] = make_pixel(v, r, g, b);
+		uint32_t r5 = (c >> 11) & 31u;
+		uint32_t g6 = (c >> 5) & 63u;
+		uint32_t b5 = c & 31u;
+		uint32_t r = (((r5 << 3) | (r5 >> 2)) * sr_scale + 128u) >> 8;
+		uint32_t g = (((g6 << 2) | (g6 >> 4)) * sg_scale + 128u) >> 8;
+		uint32_t b = (((b5 << 3) | (b5 >> 2)) * sb_scale + 128u) >> 8;
+		if (r > 255u) r = 255u;
+		if (g > 255u) g = 255u;
+		if (b > 255u) b = 255u;
+		lut[c] = make_pixel(v, (uint8_t)r, (uint8_t)g, (uint8_t)b);
 	}
+}
+
+typedef struct {
+	const uint32_t *lut[4];
+	uint32_t scale[4];
+	int shader;
+	int cell;
+} ShaderLuts;
+
+static inline int shader_slot(const ShaderLuts *sl, int x, int y) {
+	if (sl->shader == SHADER_NONE)
+		return 0;
+	int c = sl->cell;
+	int y_edge = ((y % c) == (c - 1));
+	if (sl->shader == SHADER_SCANLINES)
+		return y_edge ? 1 : 0;
+	int x_edge = ((x % c) == (c - 1));
+	return (y_edge ? 1 : 0) | (x_edge ? 2 : 0);
 }
 
 static inline uint32_t blend_rgb565_mask(
 	const struct fb_var_screeninfo *v,
 	uint16_t c,
 	const uint8_t *m,
-	const uint32_t *lut565
+	const uint32_t *lut565,
+	uint32_t shade_scale
 ) {
 	uint8_t inv_a = m[3];
 	if (inv_a == 255u)
@@ -419,9 +461,9 @@ static inline uint32_t blend_rgb565_mask(
 	uint32_t r5 = (c >> 11) & 31u;
 	uint32_t g6 = (c >> 5) & 63u;
 	uint32_t b5 = c & 31u;
-	uint32_t sr = (r5 << 3) | (r5 >> 2);
-	uint32_t sg = (g6 << 2) | (g6 >> 4);
-	uint32_t sb = (b5 << 3) | (b5 >> 2);
+	uint32_t sr = (((r5 << 3) | (r5 >> 2)) * shade_scale + 128u) >> 8;
+	uint32_t sg = (((g6 << 2) | (g6 >> 4)) * shade_scale + 128u) >> 8;
+	uint32_t sb = (((b5 << 3) | (b5 >> 2)) * shade_scale + 128u) >> 8;
 	uint32_t r = (uint32_t)m[0] + ((sr * inv_a + 128u) >> 8);
 	uint32_t g = (uint32_t)m[1] + ((sg * inv_a + 128u) >> 8);
 	uint32_t b = (uint32_t)m[2] + ((sb * inv_a + 128u) >> 8);
@@ -517,7 +559,7 @@ static void blit_frame(
 	int src_w,
 	const int *sx_lut,
 	const int *sy_lut,
-	const uint32_t *lut565,
+	const ShaderLuts *sl,
 	const uint8_t *mask
 ) {
 	int bpp = (int)v->bits_per_pixel;
@@ -530,27 +572,40 @@ static void blit_frame(
 			const uint8_t *mrow = mask ? (mask + ((size_t)(dst_y + y) * (size_t)lw + (size_t)dst_x) * 4u) : NULL;
 			if (bpp == 32) {
 				uint32_t *d32 = (uint32_t *)drow;
-				if (!mrow) {
+				if (!mrow && sl->shader == SHADER_NONE) {
+					const uint32_t *lut0 = sl->lut[0];
 					for (int x = 0; x < dst_w; x++)
-						d32[x] = lut565[srow[sx_lut[x]]];
+						d32[x] = lut0[srow[sx_lut[x]]];
+				} else if (!mrow) {
+					for (int x = 0; x < dst_w; x++) {
+						int sidx = shader_slot(sl, x, y);
+						d32[x] = sl->lut[sidx][srow[sx_lut[x]]];
+					}
 				} else {
-					for (int x = 0; x < dst_w; x++)
-						d32[x] = blend_rgb565_mask(v, srow[sx_lut[x]], mrow + (size_t)x * 4u, lut565);
+					for (int x = 0; x < dst_w; x++) {
+						int sidx = shader_slot(sl, x, y);
+						d32[x] = blend_rgb565_mask(v, srow[sx_lut[x]], mrow + (size_t)x * 4u, sl->lut[sidx], sl->scale[sidx]);
+					}
 				}
 			} else if (bpp == 16) {
 				uint16_t *d16 = (uint16_t *)drow;
 				if (!mrow) {
-					for (int x = 0; x < dst_w; x++)
-						d16[x] = (uint16_t)lut565[srow[sx_lut[x]]];
+					for (int x = 0; x < dst_w; x++) {
+						int sidx = shader_slot(sl, x, y);
+						d16[x] = (uint16_t)sl->lut[sidx][srow[sx_lut[x]]];
+					}
 				} else {
-					for (int x = 0; x < dst_w; x++)
-						d16[x] = (uint16_t)blend_rgb565_mask(v, srow[sx_lut[x]], mrow + (size_t)x * 4u, lut565);
+					for (int x = 0; x < dst_w; x++) {
+						int sidx = shader_slot(sl, x, y);
+						d16[x] = (uint16_t)blend_rgb565_mask(v, srow[sx_lut[x]], mrow + (size_t)x * 4u, sl->lut[sidx], sl->scale[sidx]);
+					}
 				}
 			} else {
 				for (int x = 0; x < dst_w; x++) {
+					int sidx = shader_slot(sl, x, y);
 					uint32_t px = mrow
-						? blend_rgb565_mask(v, srow[sx_lut[x]], mrow + (size_t)x * 4u, lut565)
-						: lut565[srow[sx_lut[x]]];
+						? blend_rgb565_mask(v, srow[sx_lut[x]], mrow + (size_t)x * 4u, sl->lut[sidx], sl->scale[sidx])
+						: sl->lut[sidx][srow[sx_lut[x]]];
 					drow[x * 3 + 0] = (uint8_t)(px & 0xffu);
 					drow[x * 3 + 1] = (uint8_t)((px >> 8) & 0xffu);
 					drow[x * 3 + 2] = (uint8_t)((px >> 16) & 0xffu);
@@ -569,9 +624,10 @@ static void blit_frame(
 			rotate_point(rot, lw, lh, dst_x + x, ly, &px_i, &py_i);
 			if (px_i < 0 || py_i < 0 || px_i >= (int)v->xres || py_i >= (int)v->yres)
 				continue;
+			int sidx = shader_slot(sl, x, y);
 			uint32_t px = mrow
-				? blend_rgb565_mask(v, srow[sx_lut[x]], mrow + (size_t)x * 4u, lut565)
-				: lut565[srow[sx_lut[x]]];
+				? blend_rgb565_mask(v, srow[sx_lut[x]], mrow + (size_t)x * 4u, sl->lut[sidx], sl->scale[sidx])
+				: sl->lut[sidx][srow[sx_lut[x]]];
 			uint8_t *d = fb + (size_t)py_i * f->line_length + (size_t)px_i * (size_t)bytes;
 			if (bpp == 32) {
 				*(uint32_t *)d = px;
@@ -599,6 +655,9 @@ int main(int argc, char **argv) {
 	const uint8_t *mask_pixels = NULL;
 	uint16_t *frame_buf = NULL;
 	uint32_t *lut565 = NULL;
+	uint32_t *lut565_row = NULL;
+	uint32_t *lut565_col = NULL;
+	uint32_t *lut565_corner = NULL;
 	int *sx_lut = NULL;
 	int *sy_lut = NULL;
 	pid_t aplay_pid = -1;
@@ -682,7 +741,34 @@ int main(int argc, char **argv) {
 	if (!frame_buf || !lut565 || !sx_lut || !sy_lut)
 		goto cleanup;
 
-	build_rgb565_lut(lut565, &v);
+	build_rgb565_lut_scaled(lut565, &v, 256u, 256u, 256u);
+	ShaderLuts sl;
+	sl.shader = cfg.shader;
+	sl.cell = (src_w > 0 && dst_w / src_w >= 2) ? (dst_w / src_w) : 3;
+	for (int k = 0; k < 4; k++) { sl.lut[k] = lut565; sl.scale[k] = 256u; }
+	if (cfg.shader != SHADER_NONE) {
+		uint32_t s_row = 200u, s_col = 256u, s_corner = 200u;
+		if (cfg.shader == SHADER_LCD3X) { s_row = 198u; s_col = 216u; s_corner = 168u; }
+		else if (cfg.shader == SHADER_GRID) { s_row = 192u; s_col = 192u; s_corner = 156u; }
+		else if (cfg.shader == SHADER_SCANLINES) { s_row = 180u; s_col = 256u; s_corner = 180u; }
+		lut565_row = malloc(65536u * sizeof(uint32_t));
+		if (lut565_row) {
+			build_rgb565_lut_scaled(lut565_row, &v, s_row, s_row, s_row);
+			sl.lut[1] = lut565_row; sl.scale[1] = s_row;
+		}
+		if (s_col != 256u) {
+			lut565_col = malloc(65536u * sizeof(uint32_t));
+			lut565_corner = malloc(65536u * sizeof(uint32_t));
+			if (lut565_col) {
+				build_rgb565_lut_scaled(lut565_col, &v, s_col, s_col, s_col);
+				sl.lut[2] = lut565_col; sl.scale[2] = s_col;
+			}
+			if (lut565_corner) {
+				build_rgb565_lut_scaled(lut565_corner, &v, s_corner, s_corner, s_corner);
+				sl.lut[3] = lut565_corner; sl.scale[3] = s_corner;
+			}
+		}
+	}
 	for (int x = 0; x < dst_w; x++)
 		sx_lut[x] = (int)(((int64_t)x * src_w) / dst_w);
 	for (int y = 0; y < dst_h; y++)
@@ -699,18 +785,25 @@ int main(int argc, char **argv) {
 			mask_pixels = mask_file + 12;
 	}
 
-	fprintf(stderr, "boot-anim: start %ux%u %u frames @%ufps vol=%d wav=%d mask=%d fb=%ux%u@%ubpp rot=%d\n",
-	        src_w, src_h, frame_count, fps_num, eff_vol, has_wav, mask_pixels != NULL,
+	fprintf(stderr, "boot-anim: start %ux%u %u frames @%ufps vol=%d wav=%d mask=%d shader=%d fb=%ux%u@%ubpp rot=%d\n",
+	        src_w, src_h, frame_count, fps_num, eff_vol, has_wav, mask_pixels != NULL, cfg.shader,
 	        v.xres, v.yres, v.bits_per_pixel, rot);
 
-	// Clear visible screen to black so any letterbox bars are clean.
-	size_t vis_bytes = (size_t)f.line_length * (size_t)v.yres;
-	if (vis_bytes > map_len)
-		vis_bytes = map_len;
-	memset(fb, 0, vis_bytes);
+	// Use double-buffered page flipping when fbdev exposes 2+ vertical pages
+	// (e.g. 720x960 on RG34XX) so every frame flips cleanly on VSync with zero tearing.
+	size_t page_bytes = (size_t)f.line_length * (size_t)v.yres;
+	int double_buf = (v.yres_virtual >= v.yres * 2u && map_len >= page_bytes * 2u);
+	if (page_bytes > map_len)
+		page_bytes = map_len;
+	memset(fb, 0, page_bytes);
 	paint_mask_background(fb, &v, &f, rot, lw, lh, mask_pixels);
+	if (double_buf) {
+		memset(fb + page_bytes, 0, page_bytes);
+		paint_mask_background(fb + page_bytes, &v, &f, rot, lw, lh, mask_pixels);
+	}
 	ioctl(fd, FBIOBLANK, FB_BLANK_UNBLANK);
 
+	int back_page = double_buf ? 1 : 0;
 	int64_t t0 = monotonic_ns();
 	int64_t frame_ns = 1000000000LL / (int64_t)fps_num;
 	int64_t deadline_ns = t0 + (int64_t)MAX_RUN_MS * 1000000LL;
@@ -733,18 +826,25 @@ int main(int argc, char **argv) {
 			aplay_pid = spawn_aplay(SCALED_g_wav_path);
 
 		int64_t next_ns = t0 + (int64_t)(i + 1) * frame_ns;
-		// Skip blitting if already behind schedule (except first and last frame)
-		// so playback stays locked to real-time 60 fps and synced with audio.
-		if (i == 0 || i + 1 == frame_count || monotonic_ns() < next_ns) {
-			blit_frame(fb, &v, &f, rot, lw, lh, dst_x, dst_y, dst_w, dst_h,
-			           frame_buf, src_w, sx_lut, sy_lut, lut565, mask_pixels);
-			if (i == 0) {
+		// Allow 1-frame tolerance for 59.94 Hz VSync jitter while still catching up
+		// if a frame falls genuinely behind audio.
+		if (i == 0 || i + 1 == frame_count || monotonic_ns() < next_ns + frame_ns) {
+			uint8_t *dst_fb = fb + (size_t)back_page * page_bytes;
+			if (!double_buf) {
+				int zero = 0;
+				ioctl(fd, FBIO_WAITFORVSYNC, &zero);
+			}
+			blit_frame(dst_fb, &v, &f, rot, lw, lh, dst_x, dst_y, dst_w, dst_h,
+			           frame_buf, src_w, sx_lut, sy_lut, &sl, mask_pixels);
+			if (double_buf || i == 0) {
 				v.xoffset = 0;
-				v.yoffset = 0;
-				if (ioctl(fd, FBIOPAN_DISPLAY, &v) < 0) {
+				v.yoffset = (uint32_t)back_page * v.yres;
+				if (ioctl(fd, FBIOPAN_DISPLAY, &v) < 0 && i == 0) {
 					v.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
 					ioctl(fd, FBIOPUT_VSCREENINFO, &v);
 				}
+				if (double_buf)
+					back_page ^= 1;
 			}
 		}
 
@@ -779,6 +879,9 @@ cleanup:
 	}
 	free(sy_lut);
 	free(sx_lut);
+	free(lut565_corner);
+	free(lut565_col);
+	free(lut565_row);
 	free(lut565);
 	free(frame_buf);
 	free(mask_file);
