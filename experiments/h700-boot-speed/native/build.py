@@ -197,7 +197,8 @@ def build(target, inventory, output, single_cpu=False, kernel_probes=False, pers
         assert source_kernel_sha256 == "1332da28ef5dd078963c98cc4e11de816b8fddc7c7b75dab93b79eda68d01bf0"
     output.mkdir(parents=True)
     clang = shutil.which("clang")
-    lld = sorted((Path.home() / ".rustup/toolchains").glob("*/lib/rustlib/*/bin/gcc-ld/ld.lld"))[-1]
+    _rustup_llds = sorted((Path.home() / ".rustup/toolchains").glob("*/lib/rustlib/*/bin/gcc-ld/ld.lld"))
+    lld = _rustup_llds[-1] if _rustup_llds else Path(shutil.which("ld.lld"))
     linker_env = dict(os.environ)
     for parent in lld.parents:
         if (parent / "lib/libLLVM.dylib").is_file():

@@ -271,13 +271,79 @@ static uint32_t colour(uint8_t r, uint8_t g, uint8_t b)
            (fb_var.transp.length ? pack_channel(255, fb_var.transp) : 0);
 }
 
+static int panel_rot_ccw = 0;
+static char header_brand[72] = "BASEOS / H700";
+static char diag_subtitle[72] = "BaseOS / H700";
+static char diag_device_en[96] = "Anbernic H700 / Allwinner H700";
+static char diag_device_zh[96] = "Anbernic H700 / 全志 H700";
+
+static void load_device_identity(void)
+{
+    FILE *fp = fopen("/etc/baseos-release", "r");
+    if (!fp) return;
+    char line[256];
+    char model[48] = "";
+    while (fgets(line, sizeof(line), fp)) {
+        size_t len = strlen(line);
+        while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
+            line[--len] = '\0';
+        if (strncmp(line, "BASEOS_PANEL_ROTATION_CCW=", 26) == 0) {
+            int r = atoi(line + 26);
+            if (r == 0 || r == 90 || r == 180 || r == 270) panel_rot_ccw = r;
+        } else if (strncmp(line, "BASEOS_MODEL=", 13) == 0) {
+            const char *v = line + 13;
+            if (*v == '"') v++;
+            size_t n = strlen(v);
+            if (n > 0 && v[n - 1] == '"') n--;
+            if (n >= sizeof(model)) n = sizeof(model) - 1;
+            memcpy(model, v, n);
+            model[n] = '\0';
+        }
+    }
+    fclose(fp);
+    if (model[0]) {
+        char upper[48];
+        size_t i;
+        for (i = 0; model[i] && i + 1 < sizeof(upper); ++i)
+            upper[i] = (model[i] >= 'a' && model[i] <= 'z') ? (char)(model[i] - 32) : model[i];
+        upper[i] = '\0';
+        snprintf(header_brand, sizeof(header_brand), "BASEOS / %s", upper);
+        snprintf(diag_subtitle, sizeof(diag_subtitle), "BaseOS / %s", model);
+        snprintf(diag_device_en, sizeof(diag_device_en), "Anbernic %s / Allwinner H700", model);
+        snprintf(diag_device_zh, sizeof(diag_device_zh), "Anbernic %s / 全志 H700", model);
+    }
+}
+
+static int fb_lw(void)
+{
+    return (panel_rot_ccw == 90 || panel_rot_ccw == 270) ? (int)fb_var.yres : (int)fb_var.xres;
+}
+
+static int fb_lh(void)
+{
+    return (panel_rot_ccw == 90 || panel_rot_ccw == 270) ? (int)fb_var.xres : (int)fb_var.yres;
+}
+
+static int map_pixel(int lx, int ly, int *px, int *py)
+{
+    int lw = fb_lw(), lh = fb_lh();
+    if (lx < 0 || ly < 0 || lx >= lw || ly >= lh) return 0;
+    switch (panel_rot_ccw) {
+        case 90:  *px = ly;          *py = lw - 1 - lx; break;
+        case 180: *px = lw - 1 - lx; *py = lh - 1 - ly; break;
+        case 270: *px = lh - 1 - ly; *py = lx;          break;
+        default:  *px = lx;          *py = ly;          break;
+    }
+    return (*px >= 0 && *py >= 0 && *px < (int)fb_var.xres && *py < (int)fb_var.yres);
+}
+
 static void put_pixel(int x, int y, uint32_t p)
 {
-    if (!fb_mem || x < 0 || y < 0 ||
-        x >= (int)fb_var.xres || y >= (int)fb_var.yres) return;
+    int px, py;
+    if (!fb_mem || !map_pixel(x, y, &px, &py)) return;
     unsigned bytes = fb_var.bits_per_pixel / 8;
     if (bytes < 2 || bytes > 4) return;
-    uint8_t *dst = fb_canvas + (size_t)y * fb_fix.line_length + (size_t)x * bytes;
+    uint8_t *dst = fb_canvas + (size_t)py * fb_fix.line_length + (size_t)px * bytes;
     if (bytes == 2) *(uint16_t *)dst = (uint16_t)p;
     else if (bytes == 3) { dst[0] = p; dst[1] = p >> 8; dst[2] = p >> 16; }
     else *(uint32_t *)dst = p;
@@ -285,10 +351,11 @@ static void put_pixel(int x, int y, uint32_t p)
 
 static void fill_rect(int x, int y, int w, int h, uint32_t p)
 {
+    int lw = fb_lw(), lh = fb_lh();
     if (x < 0) { w += x; x = 0; }
     if (y < 0) { h += y; y = 0; }
-    if (x + w > (int)fb_var.xres) w = (int)fb_var.xres - x;
-    if (y + h > (int)fb_var.yres) h = (int)fb_var.yres - y;
+    if (x + w > lw) w = lw - x;
+    if (y + h > lh) h = lh - y;
     for (int yy = y; yy < y + h; ++yy)
         for (int xx = x; xx < x + w; ++xx) put_pixel(xx, yy, p);
 }
@@ -359,10 +426,10 @@ static void draw_text(int x, int baseline, const char *s, int px, uint32_t fg)
                 unsigned alpha = bm->buffer[(size_t)row * (size_t)abs(bm->pitch) + col];
                 if (!alpha) continue;
                 int xx = gx + (int)col, yy = gy + (int)row;
-                if (xx < 0 || yy < 0 || xx >= (int)fb_var.xres ||
-                    yy >= (int)fb_var.yres) continue;
-                uint8_t *src = fb_canvas + (size_t)yy * fb_fix.line_length +
-                               (size_t)xx * (fb_var.bits_per_pixel / 8);
+                int px_x, px_y;
+                if (!map_pixel(xx, yy, &px_x, &px_y)) continue;
+                uint8_t *src = fb_canvas + (size_t)px_y * fb_fix.line_length +
+                               (size_t)px_x * (fb_var.bits_per_pixel / 8);
                 uint32_t under = 0;
                 unsigned bytes = fb_var.bits_per_pixel / 8;
                 if (bytes == 2) under = *(uint16_t *)src;
@@ -844,16 +911,17 @@ static int framebuffer_open(void)
      * and use WenQuanYi only for non-ASCII glyphs. The font is optional at runtime
      * so an older system still opens the selector in English-compatible mode. */
     (void)FT_New_Face(ft_lib, CJK_FONT, 0, &ft_cjk_face);
+    load_device_identity();
     return 0;
 }
 
 static void draw_header(const char *title, const char *subtitle)
 {
-    int w = (int)fb_var.xres, h = (int)fb_var.yres;
+    int w = fb_lw(), h = fb_lh();
     fill_rect(0, 0, w, h, colour(9, 15, 24));
     fill_rect(0, 0, w, 70, colour(18, 35, 52));
     fill_rect(0, 69, w, 2, colour(41, 190, 165));
-    draw_text(28, 37, "BASEOS / RG34XX", 24, colour(78, 220, 193));
+    draw_text(28, 37, header_brand, 24, colour(78, 220, 193));
     draw_text(28, 61, title, 21, colour(245, 248, 252));
     if (page_diagnostics == 1)
         draw_text(w - 148, 62, ui_chinese ? "L1 English" : "L1 中文", 13,
@@ -870,7 +938,7 @@ static void draw_header(const char *title, const char *subtitle)
 
 static void draw_footer(const char *text)
 {
-    int h = (int)fb_var.yres, w = (int)fb_var.xres;
+    int h = fb_lh(), w = fb_lw();
     fill_rect(0, h - 58, w, 58, colour(18, 35, 52));
     draw_line(24, h - 36, status_text, 14, colour(123, 192, 180), w - 48);
     draw_line(24, h - 13, text, 14, colour(203, 215, 224), w - 48);
@@ -888,7 +956,7 @@ static void draw_badge(int right_x, int y, const char *text, int px,
 
 static void render_selector(void)
 {
-    int w = (int)fb_var.xres;
+    int w = fb_lw();
     int row_h = 48;
     int total = selector_item_count();
     /* The default is shown on the row it belongs to, not in the header: a
@@ -900,7 +968,7 @@ static void render_selector(void)
     int count_w = text_width(count, 14);
     draw_text(w - 30 - count_w, 106, count, 14, colour(157, 177, 194));
 
-    int visible = ((int)fb_var.yres - 148) / row_h;
+    int visible = (fb_lh() - 148) / row_h;
     if (visible < 2) visible = 2;
     if (visible > 6) visible = 6;
     if (selected < offset) offset = selected;
@@ -987,7 +1055,7 @@ static void render_selector(void)
 
 static void render_confirm(void)
 {
-    int w = (int)fb_var.xres, h = (int)fb_var.yres;
+    int w = fb_lw(), h = fb_lh();
     draw_header("Confirm removal", "This cannot be undone");
     Frontend *e = selected < entry_count ? &entries[selected] : NULL;
     if (e) {
@@ -1010,11 +1078,11 @@ static void render_confirm(void)
 static void render_diagnostics(void)
 {
     struct utsname u;
-    int w = (int)fb_var.xres;
+    int w = fb_lw();
     char line[160];
-    draw_header("System diagnostics", "BaseOS / RG34XX");
+    draw_header("System diagnostics", diag_subtitle);
     draw_text(28, 104, "Device", 16, colour(123,192,180));
-    draw_line(200, 104, "Anbernic RG34XX / Allwinner H700", 17, colour(236,242,247), w - 230);
+    draw_line(200, 104, ui_chinese ? diag_device_zh : diag_device_en, 17, colour(236,242,247), w - 230);
     if (uname(&u) == 0) {
         draw_text(28, 140, "Kernel", 16, colour(123,192,180));
         draw_line(200, 140, u.release, 16, colour(236,242,247), w - 230);
@@ -1392,7 +1460,7 @@ static void handle_text_entry_key(int key)
 
 static void render_text_entry(void)
 {
-    int w = (int)fb_var.xres;
+    int w = fb_lw();
     draw_header(text_entry_mode == TEXT_ENTRY_CREATE_PROFILE ?
                 "Create frontend profile" :
                 text_entry_mode == TEXT_ENTRY_RENAME_PROFILE ?
@@ -1433,7 +1501,7 @@ static void render_text_entry(void)
 
 static void render_button_test(void)
 {
-    int w = (int)fb_var.xres;
+    int w = fb_lw();
     int cx = w / 2;
     int dpad_x = w * 22 / 100;
     int face_x = w * 78 / 100;

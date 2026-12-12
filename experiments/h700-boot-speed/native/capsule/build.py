@@ -70,7 +70,8 @@ def build(inner, stock_path, native_manifest_path, output, diagnostic=False, pur
         f"#define NATIVE_FNV 0x{fnv(image):08x}u\n#define STOCK_FNV 0x{fnv(stock):08x}u\n"
         f"#define CAPSULE_COOKIE 0x{cookie:08x}u\n")
     clang = shutil.which("clang")
-    lld = sorted((Path.home() / ".rustup/toolchains").glob("*/lib/rustlib/*/bin/gcc-ld/ld.lld"))[-1]
+    _rustup_llds = sorted((Path.home() / ".rustup/toolchains").glob("*/lib/rustlib/*/bin/gcc-ld/ld.lld"))
+    lld = _rustup_llds[-1] if _rustup_llds else Path(shutil.which("ld.lld"))
     env = dict(os.environ)
     for parent in lld.parents:
         if (parent / "lib/libLLVM.dylib").is_file():

@@ -1,0 +1,434 @@
+name: BaseOS-MultiFrontend All-Models Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish GitHub Release with all model artifacts"
+        required: true
+        type: boolean
+        default: true
+      prerelease:
+        description: "Mark GitHub Release as pre-release"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: baseos-multifrontend-release-all
+  cancel-in-progress: false
+
+jobs:
+  prepare-shared:
+    name: Validate tests & build shared H700 tools + Vulkan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Read upstream BaseOS version
+        id: ver
+        run: echo "version=$(tr -d ' \n' < VERSION)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Enable arm64 Docker builds
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Install host build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zip zstd qemu-system-aarch64 cpio shellcheck file
+
+      - name: Prepare Alpine build image
+        run: |
+          set -eu
+          docker pull --platform linux/amd64 alpine:3.20
+          docker tag alpine:3.20 baseos-alpine-cn:3.20-host
+          docker pull --platform linux/arm64 alpine:3.20
+          docker tag alpine:3.20 baseos-alpine-cn:3.20
+
+      - name: Validate H700 multi-frontend logic
+        run: |
+          sh ./tests/test-frontend-adapters.sh
+          sh ./tests/test-frontend-packages.sh
+          sh ./tests/test-frontend-compat.sh
+          sh ./tests/test-frontend-manager.sh
+          sh ./tests/test-frontend-paths.sh
+          sh ./tests/test-frontend-session.sh
+          sh ./tests/test-baseos-config.sh
+          sh ./tests/test-boot-menu-held.sh
+          sh ./tests/test-boot-selector-held.sh
+          sh ./tests/test-control-center-input.sh
+          sh ./tests/test-usb-gadget-adb.sh
+          sh ./tests/test-usb-storage-mode.sh
+          sh ./tests/test-update-apply.sh
+
+      - name: Restore H700 static tools cache
+        id: tools-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: work/tools
+          key: h700-tools-v2-${{ runner.os }}-${{ hashFiles('build-tools.sh', 'tools/tools-stamp.sh', 'tools/docker-platform.sh', 'src/adbd-patches/*', 'tools/*.c', 'tools/*.h') }}
+          restore-keys: |
+            h700-tools-v2-
+            h700-tools-v1-
+
+      - name: Build or reuse static H700 tools
+        run: |
+          set -eu
+          expected_stamp="$(sh tools/tools-stamp.sh)"
+          valid=1
+          stale=0
+          if [ ! -x work/tools/busybox ] || [ ! -s work/tools/.stamp ]; then
+            valid=0
+          elif [ "$(cat work/tools/.stamp)" != "$expected_stamp" ]; then
+            echo "In-repo tools are stale; rebuilding only binaries from src/."
+            rm -f work/tools/fbsplash work/tools/baseos-control-center \
+                  work/tools/gptgrow work/tools/gptslot work/tools/axp-off \
+                  work/tools/charger-wait work/tools/boot-clock \
+                  work/tools/native-health work/tools/baseos-regs work/tools/baseos-boot-anim
+            valid=0
+            stale=1
+          else
+            for tool in busybox dropbearmulti curl fbsplash baseos-control-center \
+              gptgrow gptslot charger-wait boot-clock native-health baseos-regs baseos-boot-anim \
+              axp-off e2fsck sftp-server adbd avahi-daemon; do
+              if [ ! -x "work/tools/$tool" ]; then
+                valid=0
+                break
+              fi
+            done
+            [ -s work/tools/ca-certificates.crt ] || valid=0
+          fi
+          if [ "$valid" -eq 1 ]; then
+            echo "Reusing validated H700 static tools cache."
+          elif [ "$stale" -eq 1 ]; then
+            sh ./build-tools.sh
+          else
+            rm -rf work/tools
+            sh ./build-tools.sh
+          fi
+
+      - name: Save H700 static tools cache
+        if: steps.tools-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: work/tools
+          key: h700-tools-v2-${{ runner.os }}-${{ hashFiles('build-tools.sh', 'tools/tools-stamp.sh', 'tools/docker-platform.sh', 'src/adbd-patches/*', 'tools/*.c', 'tools/*.h') }}
+
+      - name: Restore H700 Vulkan driver cache
+        id: vulkan-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: work/vulkan
+          key: h700-vulkan-v1-${{ hashFiles('build-vulkan.sh', 'vulkan/**') }}
+
+      - name: Build or reuse Vulkan driver
+        run: sh ./build-vulkan.sh
+
+      - name: Save H700 Vulkan driver cache
+        if: steps.vulkan-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: work/vulkan
+          key: h700-vulkan-v1-${{ hashFiles('build-vulkan.sh', 'vulkan/**') }}
+
+      - name: Restore or download pinned U-Boot v2026.10 archive
+        id: uboot-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: work/h700-loader/mainline/u-boot-v2026.10.tar.gz
+          key: h700-uboot-v2026.10-f943a883
+
+      - name: Ensure pinned U-Boot v2026.10 archive
+        run: |
+          set -eu
+          mkdir -p work/h700-loader/mainline
+          archive="work/h700-loader/mainline/u-boot-v2026.10.tar.gz"
+          expected="f943a88389c8fd70a6b0d061a88267465e143c7ca6ea2b75837ab20f5b60c739"
+          if [ ! -f "$archive" ] || [ "$(sha256sum "$archive" | cut -d' ' -f1)" != "$expected" ]; then
+            curl -fL --retry 3 -o "$archive" "https://github.com/u-boot/u-boot/archive/refs/tags/v2026.10.tar.gz"
+            actual="$(sha256sum "$archive" | cut -d' ' -f1)"
+            if [ "$actual" != "$expected" ]; then
+              echo "U-Boot SHA256 mismatch: got $actual expected $expected" >&2
+              exit 1
+            fi
+          fi
+
+      - name: Save U-Boot v2026.10 archive cache
+        if: steps.uboot-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: work/h700-loader/mainline/u-boot-v2026.10.tar.gz
+          key: h700-uboot-v2026.10-f943a883
+
+      - name: Package shared tools and Vulkan for model jobs
+        run: tar -cf shared-work.tar work/tools work/vulkan
+
+      - name: Upload shared tools and Vulkan
+        uses: actions/upload-artifact@v4
+        with:
+          name: shared-work
+          path: shared-work.tar
+          retention-days: 1
+
+  build-model:
+    name: Build ${{ matrix.target }}
+    needs: prepare-shared
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        target:
+          - rg28xx
+          - rg34xx
+          - rg34xxsp
+          - rg35xxplus
+          - rg35xxh
+          - rg35xxpro
+          - rg35xxsp
+          - rg40xxh
+          - rg40xxv
+          - rgcubexx
+          - rgsp
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Enable arm64 Docker builds
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Install host build tools and native loader deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zip zstd qemu-system-aarch64 cpio file clang lld
+          python3 -m pip install --quiet capstone unicorn
+
+      - name: Prepare Alpine build images
+        run: |
+          set -eu
+          docker pull --platform linux/amd64 alpine:3.20
+          docker tag alpine:3.20 baseos-alpine-cn:3.20-host
+          docker pull --platform linux/arm64 alpine:3.20
+          docker tag alpine:3.20 baseos-alpine-cn:3.20
+
+      - name: Download shared tools and Vulkan
+        uses: actions/download-artifact@v4
+        with:
+          name: shared-work
+
+      - name: Extract shared tools and Vulkan
+        run: |
+          tar -xf shared-work.tar
+          rm -f shared-work.tar
+
+      - name: Restore pinned U-Boot v2026.10 archive
+        uses: actions/cache/restore@v4
+        with:
+          path: work/h700-loader/mainline/u-boot-v2026.10.tar.gz
+          key: h700-uboot-v2026.10-f943a883
+
+      - name: Restore prepared inputs for ${{ matrix.target }}
+        run: sh ./fetch-prepared.sh "${{ matrix.target }}"
+
+      - name: Calculate audio cache key
+        id: audio-key
+        run: echo "stamp=$(python3 tools/audio_module.py stamp "${{ matrix.target }}")" >> "$GITHUB_OUTPUT"
+
+      - name: Restore audio module cache
+        id: audio-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            work/audio-build
+            work/${{ matrix.target }}/audio-module
+          key: h700-audio-${{ matrix.target }}-v1-${{ steps.audio-key.outputs.stamp }}
+
+      - name: Build or reuse audio module
+        run: sh ./build-audio-module.sh "${{ matrix.target }}"
+
+      - name: Save audio module cache
+        if: steps.audio-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            work/audio-build
+            work/${{ matrix.target }}/audio-module
+          key: h700-audio-${{ matrix.target }}-v1-${{ steps.audio-key.outputs.stamp }}
+
+      - name: Build root filesystem
+        run: sh ./build-rootfs.sh "${{ matrix.target }}"
+
+      - name: QEMU userspace boot smoke test
+        run: sh ./test-boot-qemu.sh "${{ matrix.target }}"
+
+      - name: Prepare native loader for ${{ matrix.target }}
+        id: native
+        shell: bash
+        run: |
+          set -euo pipefail
+          target="${{ matrix.target }}"
+          if [ -f "manifest/native/${target}/manifest" ]; then
+            echo "Using verified in-repo native boot files for ${target}"
+            echo "dir=manifest/native/${target}" >> "$GITHUB_OUTPUT"
+          else
+            echo "Starting baseos-h700-mainline SPL build container for ${target}"
+            docker rm -f baseos-h700-mainline >/dev/null 2>&1 || true
+            docker run -d --name baseos-h700-mainline ubuntu:24.04 sleep infinity
+            docker exec baseos-h700-mainline bash -c "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gcc g++ make bison flex bc libssl-dev libgnutls28-dev device-tree-compiler python3 python3-setuptools swig python3-dev gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu >/dev/null"
+            rm -rf "work/${target}/native-release"
+            python3 experiments/h700-boot-speed/native/build-release.py "$target" "work/${target}/native-release"
+            docker rm -f baseos-h700-mainline >/dev/null 2>&1 || true
+            echo "dir=work/${target}/native-release/release" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Assemble full image and A/B upgrade package
+        run: |
+          set -eu
+          sh ./build-image.sh "${{ matrix.target }}" --native-release "${{ steps.native.outputs.dir }}"
+          sh ./build-update.sh "${{ matrix.target }}"
+
+      - name: Assert upgrade package carries native boot files and passes roundtrip
+        shell: bash
+        run: |
+          set -euo pipefail
+          target="${{ matrix.target }}"
+          version="${{ needs.prepare-shared.outputs.version }}"
+          payload="work/${target}/baseos-${target}-${version}.bosupd"
+          manifest="$(tar -xOf "$payload" manifest)"
+          grep -qx 'format=baseos-update/1' <<<"$manifest"
+          native="$(sed -n 's/^native-generation=//p' <<<"$manifest")"
+          if [ -z "$native" ] || [ "${#native}" -ne 64 ]; then
+            echo "upgrade package has no valid native-generation" >&2
+            exit 1
+          fi
+          echo "native-generation=${native}"
+          sh ./test-update-roundtrip.sh "$target"
+
+      - name: Package release artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          target="${{ matrix.target }}"
+          version="${{ needs.prepare-shared.outputs.version }}"
+          mkdir -p dist
+          zip -q -1 -j -X "dist/BaseOS-MultiFrontend-${target}-${version}.img.zip" "work/${target}/baseos-${target}.img"
+          cp "work/${target}/baseos-${target}-${version}.bosupd" "dist/BaseOS-MultiFrontend-${target}-${version}.bosupd"
+          ls -lh dist/
+
+      - name: Upload model release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-release:
+    name: Publish BaseOS-MultiFrontend Release
+    needs:
+      - prepare-shared
+      - build-model
+    if: github.event_name == 'push' || inputs.publish_release
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download all model artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS and Release Notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ needs.prepare-shared.outputs.version }}"
+          (cd release-assets && sha256sum BaseOS-MultiFrontend-* > SHA256SUMS.txt)
+          cat > RELEASE_NOTES.md.in <<'EOF'
+          # BaseOS-MultiFrontend v${version}
+
+          基于上游 [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS) `v${version}`（同步至上游最新 `1.6.0` 启动优化与 Mesa PanVK Vulkan 驱动）构建的**全 11 款 H700 机型多前端发行版**。
+
+          ## 支持机型（全 11 款）
+          `rg28xx` · `rg34xx` · `rg34xxsp` · `rg35xxplus` · `rg35xxh` · `rg35xxpro` · `rg35xxsp` · `rg40xxh` · `rg40xxv` · `rgcubexx` · `rgsp`
+
+          > 每款机型均提供**完整刷机镜像（`.img.zip`）**与 **A/B 系统升级包（`.bosupd`，含完整 native loader 校验信息）**。
+
+          ## 自上游 BaseOS Release（v1.5.5）以来的主要更新
+
+          ### 一、上游 v1.6.0 同步内容
+          * **H700 冷启动加速（Tiers 1–3）**：合并上游原生 SPL/Loader 引导链路优化与内核解压提速。
+          * **Mesa PanVK Vulkan 驱动**：内置面向 H700 kbase 驱动的 fbdev PanVK Vulkan 支持。
+
+          ### 二、多前端架构与控制中心（BaseOS-MultiFrontend 专属）
+          * **统一多前端调度与目录映射（`baseos-frontend-manager` / `baseos-frontend-paths` / `baseos-frontend-compat` / `frontend-session`）**：
+            * 支持在 TF 卡上共存多个前端与多套独立配置 Profile，共享 `Games/`、`Saves/`、`Bios/` 与核心库，同时隔离各配置的私有数据。
+            * 支持 **LIFO 逆序卸载路径映射**（先卸嵌套共享核心挂载，再卸父级绑定挂载）与局部清理容错，彻底解决第三方前端残留句柄导致切回诊断页死循环的问题。
+            * 修复从诊断页手动进入前端选择器重选前端后未消费 `/run/baseos-frontend-selection` 的问题，选择后立即无缝启动目标前端。
+          * **全机型控制中心与诊断页（`baseos-control-center`）**：
+            * 内置中/英双语前端选择器、配置/前端管理、系统诊断页、全按键/摇杆测试页与一键重启进入 USB 大容量存储模式。
+            * 动态读取 `/etc/baseos-release` 中的真实机型名显示在标题与诊断页，并完整适配 `rg28xx`（`BASEOS_PANEL_ROTATION_CCW=90`）屏幕旋转绘制。
+          * **开机快捷键**：开机按住 `Y` / 对应按键进入前端选择器；按住 `MENU` 进入 USB 大容量存储模式。
+
+          ### 三、GBA BIOS 开机动画播放器（`baseos-boot-anim`）
+          * 新增原生 framebuffer 开机动画与 ALSA 音频播放器，配合 `linkSlot` 等前端支持离线烘焙的 GBA BIOS 动画（RLE RGB565）与 48 kHz 立体声音效。
+          * 支持预计算 LUT 实时液晶滤镜（LCD3x / 像素网格 / 扫描线）、原生分辨率遮罩合成、`BASEOS_PANEL_ROTATION_CCW` 旋转适配，以及 `/run/boot-anim.video-done` 视音分离无缝交接（画面播完即上屏，后台继续播完尾音）。
+
+          ## 升级与刷机说明
+          * **首次刷机**：下载对应机型的 `BaseOS-MultiFrontend-<机型>-${version}.img.zip`，解压后写入 TF1。
+          * **已有 BaseOS A/B 卡升级**：下载对应机型的 `BaseOS-MultiFrontend-<机型>-${version}.bosupd` 放到数据卡根目录，插卡开机即可自动完成 A/B 槽位无缝升级并保留全部游戏、存档与前端配置。
+          EOF
+          sed "s/\${version}/${version}/g" RELEASE_NOTES.md.in > RELEASE_NOTES.md
+          ls -lh release-assets/
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ needs.prepare-shared.outputs.version }}"
+          tag="v${version}"
+          title="BaseOS-MultiFrontend v${version}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --title "$title" --notes-file RELEASE_NOTES.md
+            gh release upload "$tag" release-assets/* --clobber
+          else
+            pre_flag=""
+            if [ "${{ inputs.prerelease }}" = "true" ]; then
+              pre_flag="--prerelease"
+            fi
+            gh release create "$tag" release-assets/* \
+              --title "$title" \
+              --notes-file RELEASE_NOTES.md \
+              --target "$GITHUB_SHA" \
+              $pre_flag
+          fi
