@@ -22,6 +22,7 @@
 #include <unistd.h>
 
 #define LOCK_PATH       "/run/boot-anim.running"
+#define VIDEO_DONE_PATH "/run/boot-anim.video-done"
 static char g_conf_path[512]  = "/mnt/sdcard/linkSlot/Config/boot_intro.conf";
 static char g_state_path[512] = "/mnt/sdcard/linkSlot/Config/slot.state";
 static char g_anim_path[512]  = "/mnt/sdcard/linkSlot/Metadata/gba_boot.anim";
@@ -644,6 +645,7 @@ static void blit_frame(
 
 int main(int argc, char **argv) {
 	signal(SIGTERM, on_signal);
+	unlink(VIDEO_DONE_PATH);
 	resolve_paths(argc > 1 ? argv[1] : NULL);
 	signal(SIGINT, on_signal);
 
@@ -853,6 +855,13 @@ int main(int argc, char **argv) {
 
 	fprintf(stderr, "boot-anim: video done in %lld ms\n",
 	        (long long)((monotonic_ns() - t0) / 1000000LL));
+	// Signal frontend that framebuffer handoff is safe right away while aplay
+	// finishes the natural chime decay tail (just like real GBA hardware).
+	{
+		int vfd = open(VIDEO_DONE_PATH, O_CREAT | O_WRONLY | O_TRUNC, 0644);
+		if (vfd >= 0)
+			close(vfd);
+	}
 
 	if (aplay_pid > 0) {
 		while (!g_stop && monotonic_ns() < deadline_ns) {
