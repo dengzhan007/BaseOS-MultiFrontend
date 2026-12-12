@@ -509,13 +509,13 @@ int main(void) {
 
 	SlotState st;
 	read_slot_state(&st);
-	if (st.fast_resume)
-		goto cleanup;
 
 	size_t anim_len = 0;
 	anim = read_whole_file(ANIM_PATH, MAX_ANIM_BYTES, &anim_len);
-	if (!anim || anim_len < 20 || memcmp(anim, "SBAN", 4) != 0)
+	if (!anim || anim_len < 20 || memcmp(anim, "SBAN", 4) != 0) {
+		fprintf(stderr, "boot-anim: invalid or missing %s (len=%zu)\n", ANIM_PATH, anim_len);
 		goto cleanup;
+	}
 
 	uint16_t version = read_u16_le(anim + 4);
 	uint16_t src_w = read_u16_le(anim + 6);
@@ -584,6 +584,10 @@ int main(void) {
 	for (int y = 0; y < dst_h; y++)
 		sy_lut[y] = (int)(((int64_t)y * src_h) / dst_h);
 
+	fprintf(stderr, "boot-anim: start %ux%u %u frames @%ufps vol=%d wav=%d fb=%ux%u@%ubpp rot=%d\n",
+	        src_w, src_h, frame_count, fps_num, eff_vol, has_wav,
+	        v.xres, v.yres, v.bits_per_pixel, rot);
+
 	// Clear visible screen to black so any letterbox bars are clean.
 	size_t vis_bytes = (size_t)f.line_length * (size_t)v.yres;
 	if (vis_bytes > map_len)
@@ -615,17 +619,19 @@ int main(void) {
 		blit_frame(fb, &v, &f, rot, lw, lh, dst_x, dst_y, dst_w, dst_h,
 		           frame_buf, src_w, sx_lut, sy_lut, lut565);
 
-		if (i == 0) {
-			v.xoffset = 0;
-			v.yoffset = 0;
-			if (ioctl(fd, FBIOPAN_DISPLAY, &v) < 0) {
-				v.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
-				ioctl(fd, FBIOPUT_VSCREENINFO, &v);
-			}
+		msync(fb, vis_bytes, MS_SYNC);
+		v.xoffset = 0;
+		v.yoffset = 0;
+		if (ioctl(fd, FBIOPAN_DISPLAY, &v) < 0 && i == 0) {
+			v.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
+			ioctl(fd, FBIOPUT_VSCREENINFO, &v);
 		}
 
 		sleep_until_ns(t0 + (int64_t)(i + 1) * frame_ns);
 	}
+
+	fprintf(stderr, "boot-anim: video done in %lld ms\n",
+	        (long long)((monotonic_ns() - t0) / 1000000LL));
 
 	if (aplay_pid > 0) {
 		while (!g_stop && monotonic_ns() < deadline_ns) {

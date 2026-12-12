@@ -472,7 +472,7 @@ fi
 if [ "$USB_STORAGE_MODE" -eq 0 ] && [ ! -e /run/baseos-frontend-select.boot-request ] \
 	&& [ -x /usr/sbin/baseos-boot-anim ] \
 	&& [ -f /mnt/sdcard/linkSlot/Metadata/gba_boot.anim ] \
-	&& grep -q '^mode=gba_bios$' /mnt/sdcard/linkSlot/Config/boot_intro.conf 2>/dev/null; then
+	&& grep -q '^mode=gba_bios' /mnt/sdcard/linkSlot/Config/boot_intro.conf 2>/dev/null; then
 	: > /run/boot-anim.running
 	/usr/sbin/baseos-boot-anim </dev/null >/run/boot-anim.log 2>&1 &
 fi
