@@ -26,6 +26,7 @@ static char g_conf_path[512]  = "/mnt/sdcard/linkSlot/Config/boot_intro.conf";
 static char g_state_path[512] = "/mnt/sdcard/linkSlot/Config/slot.state";
 static char g_anim_path[512]  = "/mnt/sdcard/linkSlot/Metadata/gba_boot.anim";
 static char g_wav_path[512]   = "/mnt/sdcard/linkSlot/Metadata/gba_boot.wav";
+static char g_mask_path[512]  = "/mnt/sdcard/linkSlot/Metadata/gba_boot.mask";
 
 static void resolve_paths(const char *override_dir) {
 	const char *base = NULL;
@@ -42,11 +43,13 @@ static void resolve_paths(const char *override_dir) {
 	snprintf(g_state_path, sizeof(g_state_path), "%s/Config/slot.state", base);
 	snprintf(g_anim_path,  sizeof(g_anim_path),  "%s/Metadata/gba_boot.anim", base);
 	snprintf(g_wav_path,   sizeof(g_wav_path),   "%s/Metadata/gba_boot.wav", base);
+	snprintf(g_mask_path,  sizeof(g_mask_path),  "%s/Metadata/gba_boot.mask", base);
 }
 #define SCALED_g_wav_path "/tmp/gba_boot_scaled.wav"
 #define MAX_ANIM_BYTES  (16u * 1024u * 1024u)
 #define MAX_WAV_BYTES   (8u * 1024u * 1024u)
-#define MAX_RUN_MS      4500
+#define MAX_RUN_MS      5500
+#define MAX_MASK_BYTES  (8u * 1024u * 1024u)
 
 static volatile sig_atomic_t g_stop = 0;
 
@@ -398,6 +401,32 @@ static void build_rgb565_lut(uint32_t *lut, const struct fb_var_screeninfo *v) {
 	}
 }
 
+static inline uint32_t blend_rgb565_mask(
+	const struct fb_var_screeninfo *v,
+	uint16_t c,
+	const uint8_t *m,
+	const uint32_t *lut565
+) {
+	uint8_t inv_a = m[3];
+	if (inv_a == 255u)
+		return lut565[c];
+	if (inv_a == 0u)
+		return make_pixel(v, m[0], m[1], m[2]);
+	uint32_t r5 = (c >> 11) & 31u;
+	uint32_t g6 = (c >> 5) & 63u;
+	uint32_t b5 = c & 31u;
+	uint32_t sr = (r5 << 3) | (r5 >> 2);
+	uint32_t sg = (g6 << 2) | (g6 >> 4);
+	uint32_t sb = (b5 << 3) | (b5 >> 2);
+	uint32_t r = (uint32_t)m[0] + ((sr * inv_a + 128u) >> 8);
+	uint32_t g = (uint32_t)m[1] + ((sg * inv_a + 128u) >> 8);
+	uint32_t b = (uint32_t)m[2] + ((sb * inv_a + 128u) >> 8);
+	if (r > 255u) r = 255u;
+	if (g > 255u) g = 255u;
+	if (b > 255u) b = 255u;
+	return make_pixel(v, (uint8_t)r, (uint8_t)g, (uint8_t)b);
+}
+
 static void rotate_point(int rot, int lw, int lh, int lx, int ly, int *px, int *py) {
 	switch (rot) {
 		case 90:  *px = ly;          *py = lw - 1 - lx; break;
@@ -437,6 +466,38 @@ static int decode_rle_frame(const uint8_t *src, size_t src_len, uint16_t *dst, s
 	return dp == total_px;
 }
 
+static void paint_mask_background(
+	uint8_t *fb,
+	const struct fb_var_screeninfo *v,
+	const struct fb_fix_screeninfo *f,
+	int rot,
+	int lw,
+	int lh,
+	const uint8_t *mask
+) {
+	if (!mask)
+		return;
+	int bpp = (int)v->bits_per_pixel;
+	int bytes = bpp / 8;
+	for (int ly = 0; ly < lh; ly++) {
+		const uint8_t *mrow = mask + (size_t)ly * (size_t)lw * 4u;
+		for (int lx = 0; lx < lw; lx++) {
+			const uint8_t *m = mrow + (size_t)lx * 4u;
+			if (m[3] == 255u)
+				continue;
+			int px_i, py_i;
+			rotate_point(rot, lw, lh, lx, ly, &px_i, &py_i);
+			if (px_i < 0 || py_i < 0 || px_i >= (int)v->xres || py_i >= (int)v->yres)
+				continue;
+			uint32_t px = make_pixel(v, m[0], m[1], m[2]);
+			uint8_t *d = fb + (size_t)py_i * f->line_length + (size_t)px_i * (size_t)bytes;
+			if (bpp == 32) *(uint32_t *)d = px;
+			else if (bpp == 16) *(uint16_t *)d = (uint16_t)px;
+			else { d[0] = px & 0xffu; d[1] = (px >> 8) & 0xffu; d[2] = (px >> 16) & 0xffu; }
+		}
+	}
+}
+
 static void blit_frame(
 	uint8_t *fb,
 	const struct fb_var_screeninfo *v,
@@ -452,7 +513,8 @@ static void blit_frame(
 	int src_w,
 	const int *sx_lut,
 	const int *sy_lut,
-	const uint32_t *lut565
+	const uint32_t *lut565,
+	const uint8_t *mask
 ) {
 	int bpp = (int)v->bits_per_pixel;
 	int bytes = bpp / 8;
@@ -461,17 +523,30 @@ static void blit_frame(
 		for (int y = 0; y < dst_h; y++) {
 			const uint16_t *srow = src + (size_t)sy_lut[y] * (size_t)src_w;
 			uint8_t *drow = fb + (size_t)(dst_y + y) * f->line_length + (size_t)dst_x * (size_t)bytes;
+			const uint8_t *mrow = mask ? (mask + ((size_t)(dst_y + y) * (size_t)lw + (size_t)dst_x) * 4u) : NULL;
 			if (bpp == 32) {
 				uint32_t *d32 = (uint32_t *)drow;
-				for (int x = 0; x < dst_w; x++)
-					d32[x] = lut565[srow[sx_lut[x]]];
+				if (!mrow) {
+					for (int x = 0; x < dst_w; x++)
+						d32[x] = lut565[srow[sx_lut[x]]];
+				} else {
+					for (int x = 0; x < dst_w; x++)
+						d32[x] = blend_rgb565_mask(v, srow[sx_lut[x]], mrow + (size_t)x * 4u, lut565);
+				}
 			} else if (bpp == 16) {
 				uint16_t *d16 = (uint16_t *)drow;
-				for (int x = 0; x < dst_w; x++)
-					d16[x] = (uint16_t)lut565[srow[sx_lut[x]]];
+				if (!mrow) {
+					for (int x = 0; x < dst_w; x++)
+						d16[x] = (uint16_t)lut565[srow[sx_lut[x]]];
+				} else {
+					for (int x = 0; x < dst_w; x++)
+						d16[x] = (uint16_t)blend_rgb565_mask(v, srow[sx_lut[x]], mrow + (size_t)x * 4u, lut565);
+				}
 			} else {
 				for (int x = 0; x < dst_w; x++) {
-					uint32_t px = lut565[srow[sx_lut[x]]];
+					uint32_t px = mrow
+						? blend_rgb565_mask(v, srow[sx_lut[x]], mrow + (size_t)x * 4u, lut565)
+						: lut565[srow[sx_lut[x]]];
 					drow[x * 3 + 0] = (uint8_t)(px & 0xffu);
 					drow[x * 3 + 1] = (uint8_t)((px >> 8) & 0xffu);
 					drow[x * 3 + 2] = (uint8_t)((px >> 16) & 0xffu);
@@ -484,12 +559,15 @@ static void blit_frame(
 	for (int y = 0; y < dst_h; y++) {
 		const uint16_t *srow = src + (size_t)sy_lut[y] * (size_t)src_w;
 		int ly = dst_y + y;
+		const uint8_t *mrow = mask ? (mask + ((size_t)ly * (size_t)lw + (size_t)dst_x) * 4u) : NULL;
 		for (int x = 0; x < dst_w; x++) {
 			int px_i, py_i;
 			rotate_point(rot, lw, lh, dst_x + x, ly, &px_i, &py_i);
 			if (px_i < 0 || py_i < 0 || px_i >= (int)v->xres || py_i >= (int)v->yres)
 				continue;
-			uint32_t px = lut565[srow[sx_lut[x]]];
+			uint32_t px = mrow
+				? blend_rgb565_mask(v, srow[sx_lut[x]], mrow + (size_t)x * 4u, lut565)
+				: lut565[srow[sx_lut[x]]];
 			uint8_t *d = fb + (size_t)py_i * f->line_length + (size_t)px_i * (size_t)bytes;
 			if (bpp == 32) {
 				*(uint32_t *)d = px;
@@ -513,6 +591,8 @@ int main(int argc, char **argv) {
 	uint8_t *fb = MAP_FAILED;
 	size_t map_len = 0;
 	uint8_t *anim = NULL;
+	uint8_t *mask_file = NULL;
+	const uint8_t *mask_pixels = NULL;
 	uint16_t *frame_buf = NULL;
 	uint32_t *lut565 = NULL;
 	int *sx_lut = NULL;
@@ -602,8 +682,19 @@ int main(int argc, char **argv) {
 	for (int y = 0; y < dst_h; y++)
 		sy_lut[y] = (int)(((int64_t)y * src_h) / dst_h);
 
-	fprintf(stderr, "boot-anim: start %ux%u %u frames @%ufps vol=%d wav=%d fb=%ux%u@%ubpp rot=%d\n",
-	        src_w, src_h, frame_count, fps_num, eff_vol, has_wav,
+	size_t mask_len = 0;
+	mask_file = read_whole_file(g_mask_path, MAX_MASK_BYTES, &mask_len);
+	if (mask_file && mask_len >= 12 && memcmp(mask_file, "SBMK", 4) == 0) {
+		uint16_t mv = read_u16_le(mask_file + 4);
+		uint16_t mw = read_u16_le(mask_file + 6);
+		uint16_t mh = read_u16_le(mask_file + 8);
+		size_t need = 12u + (size_t)mw * (size_t)mh * 4u;
+		if (mv == 1 && (int)mw == lw && (int)mh == lh && mask_len >= need)
+			mask_pixels = mask_file + 12;
+	}
+
+	fprintf(stderr, "boot-anim: start %ux%u %u frames @%ufps vol=%d wav=%d mask=%d fb=%ux%u@%ubpp rot=%d\n",
+	        src_w, src_h, frame_count, fps_num, eff_vol, has_wav, mask_pixels != NULL,
 	        v.xres, v.yres, v.bits_per_pixel, rot);
 
 	// Clear visible screen to black so any letterbox bars are clean.
@@ -611,6 +702,7 @@ int main(int argc, char **argv) {
 	if (vis_bytes > map_len)
 		vis_bytes = map_len;
 	memset(fb, 0, vis_bytes);
+	paint_mask_background(fb, &v, &f, rot, lw, lh, mask_pixels);
 	ioctl(fd, FBIOBLANK, FB_BLANK_UNBLANK);
 
 	int64_t t0 = monotonic_ns();
@@ -639,7 +731,7 @@ int main(int argc, char **argv) {
 		// so playback stays locked to real-time 60 fps and synced with audio.
 		if (i == 0 || i + 1 == frame_count || monotonic_ns() < next_ns) {
 			blit_frame(fb, &v, &f, rot, lw, lh, dst_x, dst_y, dst_w, dst_h,
-			           frame_buf, src_w, sx_lut, sy_lut, lut565);
+			           frame_buf, src_w, sx_lut, sy_lut, lut565, mask_pixels);
 			if (i == 0) {
 				v.xoffset = 0;
 				v.yoffset = 0;
@@ -683,6 +775,7 @@ cleanup:
 	free(sx_lut);
 	free(lut565);
 	free(frame_buf);
+	free(mask_file);
 	free(anim);
 	if (fb != MAP_FAILED)
 		munmap(fb, map_len);
