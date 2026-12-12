@@ -1,4 +1,4 @@
-# BaseOS
+# BaseOS-MultiFrontend
 
 BaseOS is a small, fast operating system for Anbernic RG XX handhelds. It
 handles the hardware and starts your choice of frontend:
@@ -30,7 +30,7 @@ faster; v1.6.0-pre brings RG SP power-on to Slot's first frame down to 5.45 s.
 
 ## Installation and updates
 
-For a fresh install, [download your model's BaseOS release](https://github.com/pvaibhav/BaseOS/releases/latest),
+For a fresh install, [download your model's BaseOS-MultiFrontend release](https://github.com/dengzhan007/BaseOS-MultiFrontend/releases/latest),
 unzip its `.img.zip` and flash the `.img` to TF1. Flashing erases the card.
 Then add a frontend using TF1's visible `BASEOS` volume or a separate TF2 card.
 **Do not reformat TF1 after flashing BaseOS.** A usable TF2 card takes priority.
@@ -105,7 +105,32 @@ package layout, compatibility rules and validation.
   is required. Scripts run through `/bin/sh`; ELF files use the system loader.
 
 
-For the RG34XX multi-frontend test build, see the [Chinese beta user guide](docs/RG34XX-MULTI-FRONTEND-USER-GUIDE.md) for installation, frontend setup, path mapping, and shared/private data rules.
+### 多前端使用方法（Quick Start / 中文指南）
+
+BaseOS-MultiFrontend 支持全 **11 款 H700 机型**（`rg28xx`、`rg34xx`、`rg34xxsp`、`rg35xxplus`、`rg35xxh`、`rg35xxpro`、`rg35xxsp`、`rg40xxh`、`rg40xxv`、`rgcubexx`、`rgsp`），无需修改任何第三方前端源码即可在同一张卡上共存、切换多个前端。
+
+1. **下载与刷写**：前往 [Releases 页面](https://github.com/dengzhan007/BaseOS-MultiFrontend/releases/latest) 下载对应机型的 `BaseOS-MultiFrontend-<机型>-<版本>.img.zip` 刷入 TF1（已有 BaseOS A/B 卡直接将 `.bosupd` 复制到数据卡根目录重启即可升级）。
+2. **放置多个前端**：在数据卡（插了 TF2 则为 TF2，否则为 TF1 的可见分区）根目录新建 `Frontends/`，把每个完整解压后的前端目录分别放进 `Frontends/<自定义名称>/`（保留隐藏目录与原入口文件），例如：
+   - `Frontends/linkSlot/`（或 `Frontends/Slot/`）：包含完整的 `System/` 目录
+   - `Frontends/NextUI/`：包含完整的 `.system/` 等目录
+   - `Frontends/spruceOS/`：包含完整的 `*/scripts/runtime.sh` 与隐藏目录
+3. **共享与隔离目录规则**：
+   - **跨前端共享**：游戏 ROM 统一放根目录 `Games/`，电池存档统一放 `Saves/`，BIOS 放 `Bios/`（或 `BIOS/`），不同前端的旧目录名由 BaseOS 自动映射。
+   - **按配置隔离**：收藏、最近游玩、前端设置、即时存档等按 Profile 独立保存，互不覆盖。
+4. **开机快捷键**：
+   - 开机时按住 **L1 或 R1（任选其一）**：进入 **前端选择器 / 控制中心**。
+   - 开机时按住 **MENU**：进入 **USB 大容量存储模式**（插线直连电脑传文件）。
+   - 不按组合键：直接启动已设定的默认前端。
+5. **前端选择器按键说明**：
+   - **方向键**：上下选择前端 / 配置 Profile
+   - **A**：临时启动所选前端（不改默认项）
+   - **START**：设为默认前端并立即启动
+   - **SELECT**：启用 / 停用当前条目
+   - **Y / R1**：重命名配置 Profile / 重命名前端包
+   - **L1 / X**：删除当前配置 Profile / 删除整个前端程序（均保留 `Games/` 与 `Saves/`）
+   - 诊断页内可按 **L1** 切换中/英文，支持全按键/摇杆测试及一键重启进 USB 存储模式。
+
+更完整的目录结构、多 Profile 管理、故障排查与 A/B 升级说明，请参阅 [多前端详细使用指南（中文）](docs/RG34XX-MULTI-FRONTEND-USER-GUIDE.md)。
 
 ## Settings
 

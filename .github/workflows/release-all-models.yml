@@ -404,7 +404,7 @@ jobs:
           * 内置中/英双语前端选择器、配置/前端管理、系统诊断页、全按键/摇杆测试页与一键重启进入 USB 大容量存储模式。
           * 启动时动态读取 `/etc/baseos-release` 中的真实机型名显示在标题与诊断页，不再硬编码 `RG34XX`。
           * 完整适配 `rg28xx`（`BASEOS_PANEL_ROTATION_CCW=90`）竖屏旋转绘制。
-          * 开机按住 `Y` 进入前端选择器；按住 `MENU` 进入 USB 大容量存储模式。
+          * 开机按住 `L1` 或 `R1`（任选其一）进入前端选择器；按住 `MENU` 进入 USB 大容量存储模式。
 
           #### 4. GBA BIOS 开机动画播放器（`baseos-boot-anim`）
           * 新增原生 framebuffer 开机动画与 ALSA 音频播放器，配合 `linkSlot` 等前端支持离线烘焙的 GBA BIOS 动画（RLE RGB565）与 48 kHz 立体声音效。
@@ -441,7 +441,7 @@ jobs:
           * Bilingual (Chinese / English) frontend selector, profile/package manager, system diagnostics, full gamepad/stick button tester, and one-click reboot into USB Mass Storage mode.
           * Dynamically reads `BASEOS_MODEL` from `/etc/baseos-release` for header and diagnostics titles across all 11 models (removing hardcoded `RG34XX` labels).
           * Added `BASEOS_PANEL_ROTATION_CCW` rotation support so `rg28xx` (`480×640`, 90° CCW) renders in proper landscape orientation.
-          * Boot hotkeys: hold `Y` at power-on for the frontend selector; hold `MENU` for USB Mass Storage mode.
+          * Boot hotkeys: hold `L1` or `R1` (either one) at power-on for the frontend selector; hold `MENU` for USB Mass Storage mode.
 
           #### 4. GBA BIOS Boot Animation Player (`baseos-boot-anim`)
           * Native framebuffer RLE RGB565 boot animation and 48 kHz stereo ALSA audio player (paired with `linkSlot` and compatible frontends).

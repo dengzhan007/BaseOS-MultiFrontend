@@ -1,9 +1,8 @@
-# RG34XX BaseOS 多前端内测使用指南
+# BaseOS-MultiFrontend 多前端使用指南
 
-> **适用设备：** Anbernic RG34XX（Allwinner H700）  
-> **适用版本：** `test/rg34xx-multi-frontend` 测试分支构建  
-> **文档性质：** 内测说明，功能和操作细节可能随测试版更新  
-> **重要提醒：** 本分支仍处于内测阶段。刷写完整镜像会重建 TF1 分区；操作前备份 TF 卡。CI 构建通过不等于所有功能已完成实机验收。
+> **适用设备：** 全 11 款 Anbernic H700 掌机（`rg28xx`、`rg34xx`、`rg34xxsp`、`rg35xxplus`、`rg35xxh`、`rg35xxpro`、`rg35xxsp`、`rg40xxh`、`rg40xxv`、`rgcubexx`、`rgsp`）  
+> **下载地址：** [BaseOS-MultiFrontend Releases](https://github.com/dengzhan007/BaseOS-MultiFrontend/releases/latest)  
+> **重要提醒：** 刷写完整镜像（`.img.zip`）会重建 TF1 分区，操作前请备份 TF 卡；已有 BaseOS A/B 卡可直接拷贝对应机型的 `.bosupd` 升级，保留全部游戏与存档。
 
 ## 1. 这个版本与原版 BaseOS 有什么不同
 
@@ -44,18 +43,18 @@
 
 ## 2. 安装 BaseOS
 
-### 2.1 获取测试构建
+### 2.1 获取发行版镜像与升级包
 
-测试镜像和升级包由专用 GitHub Actions 工作流生成，不是正式 Release：
+前往仓库 Releases 页面下载与你的机型完全一致的构建产物：
 
-[打开 RG34XX 多前端测试构建记录](https://github.com/dengzhan007/BaseOS-MultiFrontend/actions/workflows/rg34xx-multi-frontend-test.yml)
+[打开 BaseOS-MultiFrontend Releases](https://github.com/dengzhan007/BaseOS-MultiFrontend/releases/latest)
 
-进入最新成功的运行记录，在 **Artifacts** 区域下载：
+每款机型均提供两个文件：
 
-- `baseos-rg34xx-...-multi-frontend-test.img.zip`：完整刷写镜像；
-- `baseos-rg34xx-....bosupd`：A/B 系统升级包。
+- `BaseOS-MultiFrontend-<机型>-<版本>.img.zip`：首次安装用的完整刷写镜像；
+- `BaseOS-MultiFrontend-<机型>-<版本>.bosupd`：已有 BaseOS A/B 卡用的系统升级包。
 
-内测期间请确认下载的是 RG34XX 对应构建，不要使用其他 H700 机型的镜像或升级包。
+请务必确认文件名中的 `<机型>` 与你的掌机型号一致，切勿跨机型刷写或升级。
 
 ### 2.2 首次安装：刷写完整镜像
 
