@@ -388,7 +388,15 @@ jobs:
 
           > 每款机型均提供**完整刷机镜像（`.img.zip`）**与 **A/B 系统升级包（`.bosupd`，均内置有效 native loader 校验信息）**。
 
-          ### 自上游 BaseOS Release（v1.5.5）以来的全部更新
+          ### 相对 v1.6.0 的更新内容
+          * **GBA BIOS 开机动画播放器 60fps 深度优化（`baseos-boot-anim`）**：
+            * 消除逐像素取模运算，改为预计算 `x_edge` / `y_edge` 查表，显著降低 LCD3x / 像素网格 / 扫描线滤镜的 CPU 开销。
+            * 新增 L1 行级缓冲暂存（`row_buf`）与相邻重复行直接复用，减少对帧缓冲 `fb0` 的逐像素写入瓶颈。
+            * 新增遮罩行级快路径（`row_has_mask`），透明行直接跳过逐像素 alpha 混合。
+            * 播放期间提升进程调度优先级，确保 H700 掌机同时开启滤镜与屏幕原生遮罩时也能稳定 60fps 流畅播放。
+          * **文档与全机型指南更新**：补充全 11 款 H700 机型多前端使用说明与 README 指引。
+
+          ### 自上游 BaseOS Release（v1.5.5）以来的完整特性
 
           #### 1. 同步上游 v1.6.0 核心改进
           * **H700 冷启动加速（Tiers 1–3）**：合并上游原生 SPL/Loader 引导优化与内核快速解压。
@@ -426,6 +434,14 @@ jobs:
           > Each model includes both a **full flashable image (`.img.zip`)** and an **A/B system upgrade package (`.bosupd`, carrying verified native loader boot files)**.
 
           ### Changes Since Upstream BaseOS Release (v1.5.5)
+
+          ### What's New Since v1.6.0
+          * **60fps Performance Optimization for GBA BIOS Boot Animation Player (`baseos-boot-anim`)**:
+            * Eliminated per-pixel modulo operations in favor of precomputed `x_edge` / `y_edge` lookup tables, cutting CPU overhead for LCD3x / Grid / Scanlines shaders.
+            * Added L1 row staging (`row_buf`) and adjacent identical-row deduplication to avoid uncached framebuffer (`fb0`) per-pixel write stalls.
+            * Added a per-row mask fast path (`row_has_mask`) to skip alpha blending on transparent rows.
+            * Boosted player scheduling priority during playback to keep 60fps smooth on H700 devices even with shaders + native masks enabled.
+          * **Documentation**: Added all-11-models multi-frontend usage guide and updated README.
 
           #### 1. Upstream v1.6.0 Sync
           * **H700 Boot Speed Optimizations (Tiers 1–3)**: Native SPL/loader improvements and fast kernel decompression.
