@@ -375,36 +375,81 @@ jobs:
           cat > RELEASE_NOTES.md.in <<'EOF'
           # BaseOS-MultiFrontend v${version}
 
-          基于上游 [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS) `v${version}`（同步至上游最新 `1.6.0` 启动优化与 Mesa PanVK Vulkan 驱动）构建的**全 11 款 H700 机型多前端发行版**。
+          [中文](#中文说明) | [English](#english-release-notes)
 
-          ## 支持机型（全 11 款）
+          ---
+
+          ## 中文说明
+
+          基于上游 [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS) `v${version}`（同步上游最新 `1.6.0` 启动优化与 Mesa PanVK Vulkan 驱动）构建的**全 11 款 H700 机型多前端发行版**。
+
+          ### 支持机型（全 11 款）
           `rg28xx` · `rg34xx` · `rg34xxsp` · `rg35xxplus` · `rg35xxh` · `rg35xxpro` · `rg35xxsp` · `rg40xxh` · `rg40xxv` · `rgcubexx` · `rgsp`
 
-          > 每款机型均提供**完整刷机镜像（`.img.zip`）**与 **A/B 系统升级包（`.bosupd`，含完整 native loader 校验信息）**。
+          > 每款机型均提供**完整刷机镜像（`.img.zip`）**与 **A/B 系统升级包（`.bosupd`，均内置有效 native loader 校验信息）**。
 
-          ## 自上游 BaseOS Release（v1.5.5）以来的主要更新
+          ### 自上游 BaseOS Release（v1.5.5）以来的全部更新
 
-          ### 一、上游 v1.6.0 同步内容
-          * **H700 冷启动加速（Tiers 1–3）**：合并上游原生 SPL/Loader 引导链路优化与内核解压提速。
+          #### 1. 同步上游 v1.6.0 核心改进
+          * **H700 冷启动加速（Tiers 1–3）**：合并上游原生 SPL/Loader 引导优化与内核快速解压。
           * **Mesa PanVK Vulkan 驱动**：内置面向 H700 kbase 驱动的 fbdev PanVK Vulkan 支持。
 
-          ### 二、多前端架构与控制中心（BaseOS-MultiFrontend 专属）
-          * **统一多前端调度与目录映射（`baseos-frontend-manager` / `baseos-frontend-paths` / `baseos-frontend-compat` / `frontend-session`）**：
-            * 支持在 TF 卡上共存多个前端与多套独立配置 Profile，共享 `Games/`、`Saves/`、`Bios/` 与核心库，同时隔离各配置的私有数据。
-            * 支持 **LIFO 逆序卸载路径映射**（先卸嵌套共享核心挂载，再卸父级绑定挂载）与局部清理容错，彻底解决第三方前端残留句柄导致切回诊断页死循环的问题。
-            * 修复从诊断页手动进入前端选择器重选前端后未消费 `/run/baseos-frontend-selection` 的问题，选择后立即无缝启动目标前端。
-          * **全机型控制中心与诊断页（`baseos-control-center`）**：
-            * 内置中/英双语前端选择器、配置/前端管理、系统诊断页、全按键/摇杆测试页与一键重启进入 USB 大容量存储模式。
-            * 动态读取 `/etc/baseos-release` 中的真实机型名显示在标题与诊断页，并完整适配 `rg28xx`（`BASEOS_PANEL_ROTATION_CCW=90`）屏幕旋转绘制。
-          * **开机快捷键**：开机按住 `Y` / 对应按键进入前端选择器；按住 `MENU` 进入 USB 大容量存储模式。
+          #### 2. 多前端架构与路径调度（BaseOS-MultiFrontend 专属）
+          * **统一多前端管理与兼容层（`baseos-frontend-manager` / `baseos-frontend-paths` / `baseos-frontend-compat` / `frontend-session`）**：
+            * 支持在 TF 卡上共存多个前端及多套独立配置 Profile，共享 `Games/`、`Saves/`、`Bios/` 与核心库，同时隔离各配置私有数据。
+            * 路径清理升级为 **LIFO 逆序卸载**（先卸载嵌套共享核心挂载，再卸载父级绑定挂载）并支持局部残留容错，修复第三方前端退出残留句柄导致切回诊断页死循环的问题。
+            * 修复从诊断页退回前端选择器重选前端后未消费 `/run/baseos-frontend-selection` 的问题，选择后立即启动目标前端。
 
-          ### 三、GBA BIOS 开机动画播放器（`baseos-boot-anim`）
+          #### 3. 全机型控制中心与系统诊断（`baseos-control-center`）
+          * 内置中/英双语前端选择器、配置/前端管理、系统诊断页、全按键/摇杆测试页与一键重启进入 USB 大容量存储模式。
+          * 启动时动态读取 `/etc/baseos-release` 中的真实机型名显示在标题与诊断页，不再硬编码 `RG34XX`。
+          * 完整适配 `rg28xx`（`BASEOS_PANEL_ROTATION_CCW=90`）竖屏旋转绘制。
+          * 开机按住 `Y` 进入前端选择器；按住 `MENU` 进入 USB 大容量存储模式。
+
+          #### 4. GBA BIOS 开机动画播放器（`baseos-boot-anim`）
           * 新增原生 framebuffer 开机动画与 ALSA 音频播放器，配合 `linkSlot` 等前端支持离线烘焙的 GBA BIOS 动画（RLE RGB565）与 48 kHz 立体声音效。
-          * 支持预计算 LUT 实时液晶滤镜（LCD3x / 像素网格 / 扫描线）、原生分辨率遮罩合成、`BASEOS_PANEL_ROTATION_CCW` 旋转适配，以及 `/run/boot-anim.video-done` 视音分离无缝交接（画面播完即上屏，后台继续播完尾音）。
+          * 支持预计算 LUT 实时液晶滤镜（LCD3x / 像素网格 / 扫描线）、原生分辨率遮罩合成、屏幕旋转适配，以及 `/run/boot-anim.video-done` 视音分离无缝交接（视频播完即上屏，后台继续播完尾音）。
 
-          ## 升级与刷机说明
+          ### 刷机与升级说明
           * **首次刷机**：下载对应机型的 `BaseOS-MultiFrontend-<机型>-${version}.img.zip`，解压后写入 TF1。
-          * **已有 BaseOS A/B 卡升级**：下载对应机型的 `BaseOS-MultiFrontend-<机型>-${version}.bosupd` 放到数据卡根目录，插卡开机即可自动完成 A/B 槽位无缝升级并保留全部游戏、存档与前端配置。
+          * **已有 BaseOS A/B 卡升级**：下载对应机型的 `BaseOS-MultiFrontend-<机型>-${version}.bosupd` 放到数据卡根目录，开机即可自动完成 A/B 槽位升级并保留游戏、存档与前端配置。
+
+          ---
+
+          ## English Release Notes
+
+          All-models H700 multi-frontend build based on upstream [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS) `v${version}` (including upstream `1.6.0` boot-speed optimizations and Mesa PanVK Vulkan driver).
+
+          ### Supported Models (All 11 H700 Handhelds)
+          `rg28xx` · `rg34xx` · `rg34xxsp` · `rg35xxplus` · `rg35xxh` · `rg35xxpro` · `rg35xxsp` · `rg40xxh` · `rg40xxv` · `rgcubexx` · `rgsp`
+
+          > Each model includes both a **full flashable image (`.img.zip`)** and an **A/B system upgrade package (`.bosupd`, carrying verified native loader boot files)**.
+
+          ### Changes Since Upstream BaseOS Release (v1.5.5)
+
+          #### 1. Upstream v1.6.0 Sync
+          * **H700 Boot Speed Optimizations (Tiers 1–3)**: Native SPL/loader improvements and fast kernel decompression.
+          * **Mesa PanVK Vulkan Driver**: Built-in fbdev PanVK Vulkan support on the stock H700 kbase driver.
+
+          #### 2. Multi-Frontend Architecture & Path Management (BaseOS-MultiFrontend)
+          * **Unified Frontend Manager & Compatibility Layer (`baseos-frontend-manager` / `baseos-frontend-paths` / `baseos-frontend-compat` / `frontend-session`)**:
+            * Run multiple frontends and per-profile configurations side by side while sharing `Games/`, `Saves/`, `Bios/`, and cores with isolated private userdata.
+            * **LIFO unmount ordering** for frontend path maps (detaching nested shared-core mounts before parent bind mounts) with non-deadlocking partial-cleanup recovery, preventing diagnostics-screen loops caused by lingering third-party frontend handles.
+            * Unconditionally consume `/run/baseos-frontend-selection` after returning from the diagnostics screen so re-selecting a frontend launches immediately without requiring a reboot.
+
+          #### 3. All-Models Control Center & Diagnostics (`baseos-control-center`)
+          * Bilingual (Chinese / English) frontend selector, profile/package manager, system diagnostics, full gamepad/stick button tester, and one-click reboot into USB Mass Storage mode.
+          * Dynamically reads `BASEOS_MODEL` from `/etc/baseos-release` for header and diagnostics titles across all 11 models (removing hardcoded `RG34XX` labels).
+          * Added `BASEOS_PANEL_ROTATION_CCW` rotation support so `rg28xx` (`480×640`, 90° CCW) renders in proper landscape orientation.
+          * Boot hotkeys: hold `Y` at power-on for the frontend selector; hold `MENU` for USB Mass Storage mode.
+
+          #### 4. GBA BIOS Boot Animation Player (`baseos-boot-anim`)
+          * Native framebuffer RLE RGB565 boot animation and 48 kHz stereo ALSA audio player (paired with `linkSlot` and compatible frontends).
+          * Real-time LUT LCD shaders (LCD3x / Grid / Scanlines), native-resolution mask compositing, panel rotation support, and `/run/boot-anim.video-done` audio/video split handoff so the frontend appears immediately when video ends while the chime tail finishes cleanly in the background.
+
+          ### Flashing & Upgrading
+          * **Fresh install**: Download `BaseOS-MultiFrontend-<model>-${version}.img.zip`, extract, and flash to TF1.
+          * **A/B upgrade on an existing BaseOS card**: Copy `BaseOS-MultiFrontend-<model>-${version}.bosupd` to the root of your active data card and power on; BaseOS updates the inactive slot automatically while preserving games, saves, and frontend configs.
           EOF
           sed "s/\${version}/${version}/g" RELEASE_NOTES.md.in > RELEASE_NOTES.md
           ls -lh release-assets/
