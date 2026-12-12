@@ -475,6 +475,10 @@ if [ "$USB_STORAGE_MODE" -eq 0 ] && [ ! -e /run/baseos-frontend-select.boot-requ
 	for d in /mnt/sdcard/linkSlot /mnt/sdcard/Frontends/*/linkSlot; do
 		[ -f "$d/Metadata/gba_boot.anim" ] || continue
 		grep -q '^mode=gba_bios' "$d/Config/boot_intro.conf" 2>/dev/null || continue
+		if grep -q '^fast_resume_only=1' "$d/Config/boot_intro.conf" 2>/dev/null; then
+			grep -q '^cart=.' "$d/Config/slot.state" 2>/dev/null || continue
+			grep -q '^cart_platform=.' "$d/Config/slot.state" 2>/dev/null || continue
+		fi
 		BOOT_ANIM_DIR=$d
 		break
 	done

@@ -109,12 +109,14 @@ static void sleep_until_ns(int64_t target_ns) {
 
 typedef struct {
 	int mode_gba_bios;
+	int fast_resume_only;
 	int volume_fixed;
 	int fixed_volume;
 } BootIntroConf;
 
 static void read_conf(BootIntroConf *cfg) {
 	cfg->mode_gba_bios = 0;
+	cfg->fast_resume_only = 0;
 	cfg->volume_fixed = 0;
 	cfg->fixed_volume = 50;
 
@@ -138,6 +140,8 @@ static void read_conf(BootIntroConf *cfg) {
 			cfg->mode_gba_bios = (strcmp(v, "gba_bios") == 0);
 		} else if (strcmp(k, "volume_mode") == 0) {
 			cfg->volume_fixed = (strcmp(v, "fixed") == 0);
+		} else if (strcmp(k, "fast_resume_only") == 0) {
+			cfg->fast_resume_only = (strcmp(v, "1") == 0 || strcmp(v, "true") == 0);
 		} else if (strcmp(k, "volume") == 0) {
 			cfg->fixed_volume = clampi(atoi(v), 0, 100);
 		}
@@ -607,6 +611,8 @@ int main(int argc, char **argv) {
 
 	SlotState st;
 	read_slot_state(&st);
+	if (cfg.fast_resume_only && !st.fast_resume)
+		goto cleanup;
 
 	size_t anim_len = 0;
 	anim = read_whole_file(g_anim_path, MAX_ANIM_BYTES, &anim_len);
