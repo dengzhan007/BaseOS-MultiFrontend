@@ -22,11 +22,28 @@
 #include <unistd.h>
 
 #define LOCK_PATH       "/run/boot-anim.running"
-#define CONF_PATH       "/mnt/sdcard/linkSlot/Config/boot_intro.conf"
-#define STATE_PATH      "/mnt/sdcard/linkSlot/Config/slot.state"
-#define ANIM_PATH       "/mnt/sdcard/linkSlot/Metadata/gba_boot.anim"
-#define WAV_PATH        "/mnt/sdcard/linkSlot/Metadata/gba_boot.wav"
-#define SCALED_WAV_PATH "/tmp/gba_boot_scaled.wav"
+static char g_conf_path[512]  = "/mnt/sdcard/linkSlot/Config/boot_intro.conf";
+static char g_state_path[512] = "/mnt/sdcard/linkSlot/Config/slot.state";
+static char g_anim_path[512]  = "/mnt/sdcard/linkSlot/Metadata/gba_boot.anim";
+static char g_wav_path[512]   = "/mnt/sdcard/linkSlot/Metadata/gba_boot.wav";
+
+static void resolve_paths(const char *override_dir) {
+	const char *base = NULL;
+	if (override_dir && override_dir[0]) {
+		base = override_dir;
+	} else if (access("/mnt/sdcard/linkSlot/Metadata/gba_boot.anim", R_OK) == 0) {
+		base = "/mnt/sdcard/linkSlot";
+	} else if (access("/mnt/sdcard/Frontends/linkslot/linkSlot/Metadata/gba_boot.anim", R_OK) == 0) {
+		base = "/mnt/sdcard/Frontends/linkslot/linkSlot";
+	} else {
+		base = "/mnt/sdcard/linkSlot";
+	}
+	snprintf(g_conf_path,  sizeof(g_conf_path),  "%s/Config/boot_intro.conf", base);
+	snprintf(g_state_path, sizeof(g_state_path), "%s/Config/slot.state", base);
+	snprintf(g_anim_path,  sizeof(g_anim_path),  "%s/Metadata/gba_boot.anim", base);
+	snprintf(g_wav_path,   sizeof(g_wav_path),   "%s/Metadata/gba_boot.wav", base);
+}
+#define SCALED_g_wav_path "/tmp/gba_boot_scaled.wav"
 #define MAX_ANIM_BYTES  (16u * 1024u * 1024u)
 #define MAX_WAV_BYTES   (8u * 1024u * 1024u)
 #define MAX_RUN_MS      4500
@@ -98,7 +115,7 @@ static void read_conf(BootIntroConf *cfg) {
 	cfg->volume_fixed = 0;
 	cfg->fixed_volume = 50;
 
-	FILE *fp = fopen(CONF_PATH, "r");
+	FILE *fp = fopen(g_conf_path, "r");
 	if (!fp)
 		return;
 	char line[256];
@@ -143,7 +160,7 @@ static void read_slot_state(SlotState *st) {
 	st->sys_muted = 0;
 	st->fast_resume = 0;
 
-	FILE *fp = fopen(STATE_PATH, "r");
+	FILE *fp = fopen(g_state_path, "r");
 	if (!fp)
 		return;
 	char cart[256] = {0};
@@ -234,7 +251,7 @@ static int prepare_scaled_wav(int eff_vol) {
 	if (eff_vol <= 0)
 		return 0;
 	size_t len = 0;
-	uint8_t *wav = read_whole_file(WAV_PATH, MAX_WAV_BYTES, &len);
+	uint8_t *wav = read_whole_file(g_wav_path, MAX_WAV_BYTES, &len);
 	if (!wav)
 		return 0;
 	if (len < 44 || memcmp(wav, "RIFF", 4) != 0 || memcmp(wav + 8, "WAVE", 4) != 0) {
@@ -287,7 +304,7 @@ static int prepare_scaled_wav(int eff_vol) {
 		}
 	}
 
-	FILE *out = fopen(SCALED_WAV_PATH, "wb");
+	FILE *out = fopen(SCALED_g_wav_path, "wb");
 	if (!out) {
 		free(wav);
 		return 0;
@@ -296,7 +313,7 @@ static int prepare_scaled_wav(int eff_vol) {
 	fclose(out);
 	free(wav);
 	if (written != len) {
-		unlink(SCALED_WAV_PATH);
+		unlink(SCALED_g_wav_path);
 		return 0;
 	}
 	return 1;
@@ -487,8 +504,9 @@ static void blit_frame(
 	}
 }
 
-int main(void) {
+int main(int argc, char **argv) {
 	signal(SIGTERM, on_signal);
+	resolve_paths(argc > 1 ? argv[1] : NULL);
 	signal(SIGINT, on_signal);
 
 	int fd = -1;
@@ -511,9 +529,9 @@ int main(void) {
 	read_slot_state(&st);
 
 	size_t anim_len = 0;
-	anim = read_whole_file(ANIM_PATH, MAX_ANIM_BYTES, &anim_len);
+	anim = read_whole_file(g_anim_path, MAX_ANIM_BYTES, &anim_len);
 	if (!anim || anim_len < 20 || memcmp(anim, "SBAN", 4) != 0) {
-		fprintf(stderr, "boot-anim: invalid or missing %s (len=%zu)\n", ANIM_PATH, anim_len);
+		fprintf(stderr, "boot-anim: invalid or missing %s (len=%zu)\n", g_anim_path, anim_len);
 		goto cleanup;
 	}
 
@@ -614,20 +632,25 @@ int main(void) {
 		pos += payload_len;
 
 		if (has_wav && aplay_pid < 0 && i >= audio_delay)
-			aplay_pid = spawn_aplay(SCALED_WAV_PATH);
+			aplay_pid = spawn_aplay(SCALED_g_wav_path);
 
-		blit_frame(fb, &v, &f, rot, lw, lh, dst_x, dst_y, dst_w, dst_h,
-		           frame_buf, src_w, sx_lut, sy_lut, lut565);
-
-		msync(fb, vis_bytes, MS_SYNC);
-		v.xoffset = 0;
-		v.yoffset = 0;
-		if (ioctl(fd, FBIOPAN_DISPLAY, &v) < 0 && i == 0) {
-			v.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
-			ioctl(fd, FBIOPUT_VSCREENINFO, &v);
+		int64_t next_ns = t0 + (int64_t)(i + 1) * frame_ns;
+		// Skip blitting if already behind schedule (except first and last frame)
+		// so playback stays locked to real-time 60 fps and synced with audio.
+		if (i == 0 || i + 1 == frame_count || monotonic_ns() < next_ns) {
+			blit_frame(fb, &v, &f, rot, lw, lh, dst_x, dst_y, dst_w, dst_h,
+			           frame_buf, src_w, sx_lut, sy_lut, lut565);
+			if (i == 0) {
+				v.xoffset = 0;
+				v.yoffset = 0;
+				if (ioctl(fd, FBIOPAN_DISPLAY, &v) < 0) {
+					v.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
+					ioctl(fd, FBIOPUT_VSCREENINFO, &v);
+				}
+			}
 		}
 
-		sleep_until_ns(t0 + (int64_t)(i + 1) * frame_ns);
+		sleep_until_ns(next_ns);
 	}
 
 	fprintf(stderr, "boot-anim: video done in %lld ms\n",
@@ -666,7 +689,7 @@ cleanup:
 	if (fd >= 0)
 		close(fd);
 	if (has_wav)
-		unlink(SCALED_WAV_PATH);
+		unlink(SCALED_g_wav_path);
 	unlink(LOCK_PATH);
 	return 0;
 }

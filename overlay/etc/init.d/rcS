@@ -469,12 +469,19 @@ fi
 # Optional GBA BIOS boot animation (configured by linkslot Web Settings).
 # Create the lockfile synchronously before backgrounding so the frontend never
 # races past it to draw its static splash or claim ALSA while the intro plays.
+BOOT_ANIM_DIR=
 if [ "$USB_STORAGE_MODE" -eq 0 ] && [ ! -e /run/baseos-frontend-select.boot-request ] \
-	&& [ -x /usr/sbin/baseos-boot-anim ] \
-	&& [ -f /mnt/sdcard/linkSlot/Metadata/gba_boot.anim ] \
-	&& grep -q '^mode=gba_bios' /mnt/sdcard/linkSlot/Config/boot_intro.conf 2>/dev/null; then
+	&& [ -x /usr/sbin/baseos-boot-anim ]; then
+	for d in /mnt/sdcard/linkSlot /mnt/sdcard/Frontends/*/linkSlot; do
+		[ -f "$d/Metadata/gba_boot.anim" ] || continue
+		grep -q '^mode=gba_bios' "$d/Config/boot_intro.conf" 2>/dev/null || continue
+		BOOT_ANIM_DIR=$d
+		break
+	done
+fi
+if [ -n "$BOOT_ANIM_DIR" ]; then
 	: > /run/boot-anim.running
-	/usr/sbin/baseos-boot-anim </dev/null >/run/boot-anim.log 2>&1 &
+	/usr/sbin/baseos-boot-anim "$BOOT_ANIM_DIR" </dev/null >/run/boot-anim.log 2>&1 &
 fi
 
 # Optional TF1 startup sound. The audio repair must finish before playback;
