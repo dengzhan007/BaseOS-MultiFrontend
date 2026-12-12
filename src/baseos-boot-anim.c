@@ -17,6 +17,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -432,6 +433,8 @@ static void build_rgb565_lut_scaled(
 typedef struct {
 	const uint32_t *lut[4];
 	uint32_t scale[4];
+	const uint8_t *x_edge;
+	const uint8_t *y_edge;
 	int shader;
 	int cell;
 } ShaderLuts;
@@ -439,12 +442,11 @@ typedef struct {
 static inline int shader_slot(const ShaderLuts *sl, int x, int y) {
 	if (sl->shader == SHADER_NONE)
 		return 0;
-	int c = sl->cell;
-	int y_edge = ((y % c) == (c - 1));
+	int ye = sl->y_edge ? (int)sl->y_edge[y] : 0;
 	if (sl->shader == SHADER_SCANLINES)
-		return y_edge ? 1 : 0;
-	int x_edge = ((x % c) == (c - 1));
-	return (y_edge ? 1 : 0) | (x_edge ? 2 : 0);
+		return ye;
+	int xe = sl->x_edge ? (int)sl->x_edge[x] : 0;
+	return ye | (xe << 1);
 }
 
 static inline uint32_t blend_rgb565_mask(
@@ -561,17 +563,73 @@ static void blit_frame(
 	const int *sx_lut,
 	const int *sy_lut,
 	const ShaderLuts *sl,
-	const uint8_t *mask
+	const uint8_t *mask,
+	const uint8_t *row_has_mask,
+	uint32_t *row_buf
 ) {
 	int bpp = (int)v->bits_per_pixel;
 	int bytes = bpp / 8;
 
 	if (rot == 0) {
+		int prev_sy = -1;
+		int prev_ye = -1;
+		int prev_valid = 0;
+		const uint8_t *x_edge = sl->x_edge;
+		const uint8_t *y_edge = sl->y_edge;
+		const int has_x_shader = (sl->shader == SHADER_LCD3X || sl->shader == SHADER_GRID);
+
 		for (int y = 0; y < dst_h; y++) {
-			const uint16_t *srow = src + (size_t)sy_lut[y] * (size_t)src_w;
+			int sy = sy_lut[y];
+			const uint16_t *srow = src + (size_t)sy * (size_t)src_w;
 			uint8_t *drow = fb + (size_t)(dst_y + y) * f->line_length + (size_t)dst_x * (size_t)bytes;
-			const uint8_t *mrow = mask ? (mask + ((size_t)(dst_y + y) * (size_t)lw + (size_t)dst_x) * 4u) : NULL;
-			if (bpp == 32) {
+			int masked_row = (mask != NULL && (!row_has_mask || row_has_mask[y]));
+			const uint8_t *mrow = masked_row ? (mask + ((size_t)(dst_y + y) * (size_t)lw + (size_t)dst_x) * 4u) : NULL;
+
+			if (bpp == 32 && row_buf != NULL) {
+				int ye = (sl->shader != SHADER_NONE && y_edge) ? (int)y_edge[y] : 0;
+				const uint32_t *lut_a = sl->lut[ye];
+				const uint32_t *lut_b = has_x_shader ? sl->lut[ye | 2] : lut_a;
+
+				if (!mrow) {
+					if (prev_valid && sy == prev_sy && ye == prev_ye) {
+						memcpy(drow, row_buf, (size_t)dst_w * 4u);
+						continue;
+					}
+					if (!has_x_shader) {
+						for (int x = 0; x < dst_w; x++)
+							row_buf[x] = lut_a[srow[sx_lut[x]]];
+					} else {
+						for (int x = 0; x < dst_w; x++) {
+							const uint32_t *lut = x_edge[x] ? lut_b : lut_a;
+							row_buf[x] = lut[srow[sx_lut[x]]];
+						}
+					}
+					memcpy(drow, row_buf, (size_t)dst_w * 4u);
+					prev_sy = sy;
+					prev_ye = ye;
+					prev_valid = 1;
+				} else {
+					uint32_t scale_a = sl->scale[ye];
+					uint32_t scale_b = has_x_shader ? sl->scale[ye | 2] : scale_a;
+					for (int x = 0; x < dst_w; x++) {
+						const uint8_t *m = mrow + (size_t)x * 4u;
+						uint8_t inv_a = m[3];
+						if (inv_a == 255u) {
+							const uint32_t *lut = (has_x_shader && x_edge[x]) ? lut_b : lut_a;
+							row_buf[x] = lut[srow[sx_lut[x]]];
+						} else if (inv_a == 0u) {
+							row_buf[x] = make_pixel(v, m[0], m[1], m[2]);
+						} else {
+							int xe = (has_x_shader && x_edge[x]) ? 1 : 0;
+							row_buf[x] = blend_rgb565_mask(v, srow[sx_lut[x]], m,
+							                               xe ? lut_b : lut_a,
+							                               xe ? scale_b : scale_a);
+						}
+					}
+					memcpy(drow, row_buf, (size_t)dst_w * 4u);
+					prev_valid = 0;
+				}
+			} else if (bpp == 32) {
 				uint32_t *d32 = (uint32_t *)drow;
 				if (!mrow && sl->shader == SHADER_NONE) {
 					const uint32_t *lut0 = sl->lut[0];
@@ -648,6 +706,9 @@ int main(int argc, char **argv) {
 	unlink(VIDEO_DONE_PATH);
 	resolve_paths(argc > 1 ? argv[1] : NULL);
 	signal(SIGINT, on_signal);
+	// Raise scheduling priority during boot so early frontend startup does not
+	// preempt frame blitting across a VSync boundary.
+	(void)setpriority(PRIO_PROCESS, 0, -10);
 
 	int fd = -1;
 	uint8_t *fb = MAP_FAILED;
@@ -662,6 +723,10 @@ int main(int argc, char **argv) {
 	uint32_t *lut565_corner = NULL;
 	int *sx_lut = NULL;
 	int *sy_lut = NULL;
+	uint8_t *x_edge_lut = NULL;
+	uint8_t *y_edge_lut = NULL;
+	uint8_t *row_has_mask = NULL;
+	uint32_t *row_buf = NULL;
 	pid_t aplay_pid = -1;
 	int has_wav = 0;
 
@@ -776,6 +841,18 @@ int main(int argc, char **argv) {
 	for (int y = 0; y < dst_h; y++)
 		sy_lut[y] = (int)(((int64_t)y * src_h) / dst_h);
 
+	x_edge_lut = calloc((size_t)dst_w, 1u);
+	y_edge_lut = calloc((size_t)dst_h, 1u);
+	row_buf = malloc((size_t)dst_w * sizeof(uint32_t));
+	if (x_edge_lut && y_edge_lut && sl.cell > 0) {
+		for (int x = 0; x < dst_w; x++)
+			x_edge_lut[x] = (uint8_t)((x % sl.cell) == (sl.cell - 1));
+		for (int y = 0; y < dst_h; y++)
+			y_edge_lut[y] = (uint8_t)((y % sl.cell) == (sl.cell - 1));
+	}
+	sl.x_edge = x_edge_lut;
+	sl.y_edge = y_edge_lut;
+
 	size_t mask_len = 0;
 	mask_file = read_whole_file(g_mask_path, MAX_MASK_BYTES, &mask_len);
 	if (mask_file && mask_len >= 12 && memcmp(mask_file, "SBMK", 4) == 0) {
@@ -785,6 +862,20 @@ int main(int argc, char **argv) {
 		size_t need = 12u + (size_t)mw * (size_t)mh * 4u;
 		if (mv == 1 && (int)mw == lw && (int)mh == lh && mask_len >= need)
 			mask_pixels = mask_file + 12;
+	}
+	if (mask_pixels) {
+		row_has_mask = calloc((size_t)dst_h, 1u);
+		if (row_has_mask) {
+			for (int y = 0; y < dst_h; y++) {
+				const uint8_t *mrow = mask_pixels + ((size_t)(dst_y + y) * (size_t)lw + (size_t)dst_x) * 4u;
+				for (int x = 0; x < dst_w; x++) {
+					if (mrow[(size_t)x * 4u + 3u] != 255u) {
+						row_has_mask[y] = 1u;
+						break;
+					}
+				}
+			}
+		}
 	}
 
 	fprintf(stderr, "boot-anim: start %ux%u %u frames @%ufps vol=%d wav=%d mask=%d shader=%d fb=%ux%u@%ubpp rot=%d\n",
@@ -810,6 +901,8 @@ int main(int argc, char **argv) {
 	int64_t frame_ns = 1000000000LL / (int64_t)fps_num;
 	int64_t deadline_ns = t0 + (int64_t)MAX_RUN_MS * 1000000LL;
 	size_t pos = 20;
+	uint32_t rendered = 0;
+	uint32_t dropped = 0;
 
 	for (uint16_t i = 0; i < frame_count && !g_stop; i++) {
 		if (monotonic_ns() >= deadline_ns)
@@ -837,7 +930,8 @@ int main(int argc, char **argv) {
 				ioctl(fd, FBIO_WAITFORVSYNC, &zero);
 			}
 			blit_frame(dst_fb, &v, &f, rot, lw, lh, dst_x, dst_y, dst_w, dst_h,
-			           frame_buf, src_w, sx_lut, sy_lut, &sl, mask_pixels);
+			           frame_buf, src_w, sx_lut, sy_lut, &sl, mask_pixels,
+			           row_has_mask, row_buf);
 			if (double_buf || i == 0) {
 				v.xoffset = 0;
 				v.yoffset = (uint32_t)back_page * v.yres;
@@ -848,13 +942,17 @@ int main(int argc, char **argv) {
 				if (double_buf)
 					back_page ^= 1;
 			}
+			rendered++;
+		} else {
+			dropped++;
 		}
 
 		sleep_until_ns(next_ns);
 	}
 
-	fprintf(stderr, "boot-anim: video done in %lld ms\n",
-	        (long long)((monotonic_ns() - t0) / 1000000LL));
+	fprintf(stderr, "boot-anim: video done in %lld ms (rendered=%u dropped=%u/%u)\n",
+	        (long long)((monotonic_ns() - t0) / 1000000LL),
+	        rendered, dropped, (unsigned)frame_count);
 	// Signal frontend that framebuffer handoff is safe right away while aplay
 	// finishes the natural chime decay tail (just like real GBA hardware).
 	{
@@ -886,6 +984,10 @@ cleanup:
 		kill(aplay_pid, SIGTERM);
 		waitpid(aplay_pid, NULL, 0);
 	}
+	free(row_buf);
+	free(row_has_mask);
+	free(y_edge_lut);
+	free(x_edge_lut);
 	free(sy_lut);
 	free(sx_lut);
 	free(lut565_corner);
