@@ -207,14 +207,29 @@ if [ -s /run/baseos-frontend-selection ]; then
 	[ -n "$FRONTEND_PREFERENCE" ] || FRONTEND_PREFERENCE=auto
 	log "one-time frontend selection: $FRONTEND_PREFERENCE"
 fi
-# Fast-path for normal boots with an explicit frontend_id: resolve the
-# configured package/profile or legacy adapter directly without scanning every
-# frontend on the card. Any miss, disabled entry, or validation failure falls
-# through to the full baseos-frontend-manager catalog scan below.
-if [ "$CARD_MISSING" -eq 0 ] && [ "$FRONTEND_PREFERENCE" != auto ] &&
+# Fast-path for normal boots with an explicit frontend_id, or a cached
+# single-frontend auto selection whose frontend directories have not changed.
+# Any miss, disabled entry, or validation failure falls through to the full
+# baseos-frontend-manager catalog scan below.
+AUTO_FRONTEND_CACHE=$SD/.baseos/auto-frontend-id
+fast_id=$FRONTEND_PREFERENCE
+if [ "$CARD_MISSING" -eq 0 ] && [ "$fast_id" = auto ] &&
+   [ -s "$AUTO_FRONTEND_CACHE" ] && [ ! -L "$AUTO_FRONTEND_CACHE" ]; then
+	auto_cache_fresh=yes
+	for auto_dir in "$SD/Frontends" "$SD/System" "$SD/.baseos/compat" 		"$SD/.baseos/frontends" "$SD/.baseos/frontend-disabled" 		"$SD/.baseos/compat-disabled" "$SD/.baseos/frontends-disabled"; do
+		if [ -d "$auto_dir" ] && [ "$auto_dir" -nt "$AUTO_FRONTEND_CACHE" ]; then
+			auto_cache_fresh=no
+			break
+		fi
+	done
+	if [ "$auto_cache_fresh" = yes ]; then
+		IFS= read -r cached_auto_id < "$AUTO_FRONTEND_CACHE" || cached_auto_id=
+		[ -z "$cached_auto_id" ] || [ "$cached_auto_id" = auto ] || fast_id=$cached_auto_id
+	fi
+fi
+if [ "$CARD_MISSING" -eq 0 ] && [ "$fast_id" != auto ] &&
    [ -r /usr/sbin/baseos-frontend-discovery ]; then
 	. /usr/sbin/baseos-frontend-discovery
-	fast_id=$FRONTEND_PREFERENCE
 	fast_ok=no
 	case "$fast_id" in
 		*--*)
@@ -386,10 +401,12 @@ if [ "$FRONTEND_CATALOG_SELECTED" != yes ] && [ -x /usr/sbin/baseos-frontend-man
 	if [ -s "$FRONTEND_CATALOG" ]; then
 		FRONTEND_BEST_PRIORITY=-1
 		FRONTEND_BEST_LINE=
+		FRONTEND_ENABLED_COUNT=0
 		while IFS='|' read -r candidate_id candidate_name candidate_package candidate_profile \
 			candidate_root candidate_dir candidate_config candidate_priority candidate_kind candidate_status; do
 			[ -n "$candidate_id" ] || continue
 			[ "$candidate_status" = enabled ] || continue
+			FRONTEND_ENABLED_COUNT=$((FRONTEND_ENABLED_COUNT + 1))
 			if [ "$FRONTEND_PREFERENCE" = auto ]; then
 				if [ "$candidate_priority" -gt "$FRONTEND_BEST_PRIORITY" ] 2>/dev/null; then
 					FRONTEND_BEST_PRIORITY=$candidate_priority
@@ -537,6 +554,24 @@ EOF
 					fi
 				fi
 				log "selected BaseOS frontend profile $SELECTED ($FRONTEND_CATALOG_KIND, priority=$FRONTEND_PRIORITY)"
+				if [ "$FRONTEND_PREFERENCE" = auto ]; then
+					if [ "${FRONTEND_ENABLED_COUNT:-0}" -eq 1 ]; then
+						(
+							auto_w=0
+							while [ ! -s /run/boot-first-frame ] && [ "$auto_w" -lt 24 ]; do
+								sleep 0.25 2>/dev/null || sleep 1
+								auto_w=$((auto_w + 1))
+							done
+							if [ -d "$SD" ]; then
+								mkdir -p "$SD/.baseos" 2>/dev/null || :
+								printf '%s\n' "$SELECTED" > "$AUTO_FRONTEND_CACHE.tmp" 2>/dev/null \
+									&& mv -f "$AUTO_FRONTEND_CACHE.tmp" "$AUTO_FRONTEND_CACHE" 2>/dev/null || :
+							fi
+						) &
+					elif [ -e "$AUTO_FRONTEND_CACHE" ]; then
+						rm -f "$AUTO_FRONTEND_CACHE" 2>/dev/null || :
+					fi
+				fi
 			fi
 		fi
 	fi
