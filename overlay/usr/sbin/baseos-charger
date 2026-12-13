@@ -61,8 +61,13 @@ while read -r setting old; do
 done < /run/charger/restore
 # Give feedback while POWER is still held. This one-shot draw happens only
 # after explicit boot intent; regular boots and idle charging do no rendering.
-work_led=/sys/class/power_supply/axp2202-battery/work_led
-[ ! -w "$work_led" ] || printf '1\n' > "$work_led" 2>/dev/null
+[ -w /sys/class/gpio/gpio268/direction ] || printf '268' > /sys/class/gpio/export 2>/dev/null || :
+if [ -w /sys/class/gpio/gpio268/direction ]; then
+	printf 'high' > /sys/class/gpio/gpio268/direction 2>/dev/null || :
+else
+	work_led=/sys/class/power_supply/axp2202-battery/work_led
+	[ ! -w "$work_led" ] || printf '1\n' > "$work_led" 2>/dev/null
+fi
 [ ! -x /usr/bin/baseos-splash ] || /usr/bin/baseos-splash --charger-boot >/dev/null 2>&1
 [ "$data_mounted" -eq 0 ] || /bin/umount /data || exit 1
 exit 0

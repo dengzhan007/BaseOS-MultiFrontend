@@ -61,17 +61,63 @@ static void resolve_paths(const char *override_dir) {
 
 static int g_woke_display = 0;
 
+static int is_low_battery_discharging(void) {
+	char buf[32];
+	int cap = 100;
+	int fd = open("/sys/class/power_supply/axp2202-battery/capacity", O_RDONLY | O_CLOEXEC);
+	if (fd >= 0) {
+		ssize_t n = read(fd, buf, sizeof(buf) - 1);
+		close(fd);
+		if (n > 0) {
+			buf[n] = '\0';
+			cap = atoi(buf);
+		}
+	}
+	if (cap > 15)
+		return 0;
+	fd = open("/sys/class/power_supply/axp2202-battery/status", O_RDONLY | O_CLOEXEC);
+	if (fd >= 0) {
+		ssize_t n = read(fd, buf, sizeof(buf) - 1);
+		close(fd);
+		if (n > 0) {
+			buf[n] = '\0';
+			return strncmp(buf, "Discharging", 11) == 0;
+		}
+	}
+	return 0;
+}
+
+static void set_work_led(int on) {
+	/* Prefer direct GPIO 268 (PI12, RG34XX work_led_ctl) when loader nop'd
+	 * bat-power-supply/work_led; fall back to axp2202-battery/work_led on stock boot. */
+	if (access("/sys/class/gpio/gpio268/direction", W_OK) != 0) {
+		int efd = open("/sys/class/gpio/export", O_WRONLY | O_CLOEXEC);
+		if (efd >= 0) {
+			(void)write(efd, "268", 3);
+			close(efd);
+		}
+	}
+	int gfd = open("/sys/class/gpio/gpio268/direction", O_WRONLY | O_CLOEXEC);
+	if (gfd >= 0) {
+		(void)write(gfd, on ? "high" : "low", on ? 4 : 3);
+		close(gfd);
+		return;
+	}
+	int lfd = open(WORK_LED_PATH, O_WRONLY | O_CLOEXEC);
+	if (lfd >= 0) {
+		(void)write(lfd, on ? "1\n" : "0\n", 2);
+		close(lfd);
+	}
+}
+
 static void wake_display_and_led(int preroll_ms) {
 	if (g_woke_display)
 		return;
 	g_woke_display = 1;
 
-	/* Turn on power LED and backlight together so they appear synchronized. */
-	int lfd = open(WORK_LED_PATH, O_WRONLY | O_CLOEXEC);
-	if (lfd >= 0) {
-		(void)write(lfd, "1\n", 2);
-		close(lfd);
-	}
+	/* Turn on power LED and backlight together so they appear synchronized
+	 * (respecting DTB pmu_battery_warning_level1=15% so red low_pwr_led shines alone). */
+	set_work_led(is_low_battery_discharging() ? 0 : 1);
 
 	int dfd = open("/dev/disp", O_RDWR | O_CLOEXEC);
 	if (dfd >= 0) {
