@@ -246,11 +246,6 @@ __attribute__((noinline)) int baseos_prepare_logo(void *tree)
     int lcd0 = fdt_path_offset(tree, "/soc@03000000/lcd0@01c0c000");
     if (lcd0 >= 0 && fdt_getprop(tree, lcd0, "lcd_backlight", NULL))
         (void)fdt_setprop_u32(tree, lcd0, "lcd_backlight", 0);
-    /* Defer green power LED (PI12, gpio-268) from kernel axp2202_battery probe (0.77s)
-     * so baseos-boot-anim can light LED and backlight in the same millisecond. */
-    int bat = fdt_path_offset(tree, "/soc@03000000/twi@0x07081400/pmu/bat-power-supply");
-    if (bat >= 0 && fdt_getprop(tree, bat, "work_led", NULL))
-        (void)fdt_nop_property(tree, bat, "work_led");
     return 1;
 }
 

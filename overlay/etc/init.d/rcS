@@ -447,7 +447,10 @@ if [ "$USB_STORAGE_MODE" -eq 0 ] && [ -x /usr/sbin/baseos-update ]; then
 			break
 		done
 	fi
-	[ "$has_bosupd" -eq 0 ] || /usr/sbin/baseos-update apply
+	if [ "$has_bosupd" -ne 0 ]; then
+		[ ! -x /usr/sbin/baseos-boot-anim ] || /usr/sbin/baseos-boot-anim --wake-only >/dev/null 2>&1 || :
+		/usr/sbin/baseos-update apply
+	fi
 fi
 if [ "$USB_STORAGE_MODE" -eq 0 ] && [ -f /usr/share/baseos/native/capsule.bin ] \
 	&& [ -x /usr/sbin/native-health ]; then
@@ -511,26 +514,6 @@ fi
 	/bin/mount -o remount,rw,noatime /data 2>/dev/null || :
 	/bin/mkdir -p /data/bluetooth /data/bluealsa /data/dropbear 2>/dev/null || :
 	[ -x /etc/init.d/dev ] && /etc/init.d/dev
-	# When loader defers PI12 (gpio-268) from axp2202_battery, mirror stock
-	# pmu_battery_warning_level1=15% low-battery green cutoff and restore after suspend.
-	if [ -w /sys/class/gpio/gpio268/direction ]; then
-		(
-			bat=/sys/class/power_supply/axp2202-battery
-			while :; do
-				cap=100
-				st=Unknown
-				[ -r "$bat/capacity" ] && read -r cap < "$bat/capacity" 2>/dev/null || :
-				[ -r "$bat/status" ] && read -r st < "$bat/status" 2>/dev/null || :
-				case "$cap" in ''|*[!0-9]*) cap=100 ;; esac
-				if [ "$st" = "Discharging" ] && [ "$cap" -le 15 ]; then
-					printf 'low' > /sys/class/gpio/gpio268/direction 2>/dev/null || :
-				else
-					printf 'high' > /sys/class/gpio/gpio268/direction 2>/dev/null || :
-				fi
-				sleep 10
-			done
-		) >/dev/null 2>&1 &
-	fi
 ) &
 
 : # rcS must succeed; init proceeds to respawn frontend-session
