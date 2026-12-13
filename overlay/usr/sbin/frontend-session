@@ -34,6 +34,9 @@ if [ -r /usr/share/baseos/native/generation ]; then
 fi
 if [ "$boot_steps_done" = 0 ] && [ ! -s /run/usb-storage-device ] \
 	&& [ -x /usr/sbin/baseos-boot-migrate ]; then
+	# /data stays ro on normal boots until past first frame; remount rw only on
+	# this one-time migration boot so baseos-boot-migrate can write state/logs.
+	/bin/mount -o remount,rw,noatime /data 2>/dev/null || :
 	if ! BASEOS_BOOT_LOG="$LOG" /usr/sbin/baseos-boot-migrate; then
 		# Failure with an unverified restore must not trigger a reboot or trial
 		# confirmation. ADB started by rcS stays available for recovery.
