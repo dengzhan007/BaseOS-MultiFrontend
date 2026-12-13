@@ -15,7 +15,7 @@ BaseOS-MultiFrontend 保留了上游 BaseOS 轻量、极速、基于 BusyBox 的
 | 目录兼容与共享 | 依赖前端自带目录结构 | 自动结构发现 + 零修改路径映射，统一共享 `Games/`、`Saves/`、`Bios/` 等 |
 | 控制中心与诊断 | 基础诊断页 | 全 11 款机型适配的图形控制中心（中/英文切换、按键/摇杆测试、USB 存储入口） |
 | 开机动画与背光同步 | 仅支持静态启动图与 WAV 音效 | 内置 `baseos-boot-anim` 60fps 开机动画与 ALSA 音频播放器，配合 loader 压黑与统一亮屏 |
-| 指示灯控制接口 | 仅内核固定策略 | 新增 `/usr/sbin/baseos-led`，支持前端/脚本独立控制电源绿灯、低电量红灯与橙色充电灯 |
+| 指示灯控制接口 | 仅内核固定策略 | 新增 `/usr/sbin/baseos-led`，三路独立控制电源绿灯、低电量红灯与橙色充电灯（均支持常亮/熄灭/闪烁/呼吸/自动） |
 | 启动与关机优化 | v1.6.0-pre 原生快启 | 首帧前 `/data` 只读挂载、首帧后 2s 延迟后台服务、512ms 充电模式长按开机与关机安全卸载 |
 | Vulkan 图形支持 | v1.6.0-pre Mesa PanVK | 完整保留 Mesa PanVK（基于原厂 Mali kbase 驱动输出到 fbdev） |
 | 发布构建 | 单机或上游流程 | 统一的全 11 机型 `.img.zip` 刷机镜像与 `.bosupd` A/B 升级包工作流 |
@@ -154,67 +154,75 @@ volume=60
 
 ## 6. LED 指示灯控制接口（`baseos-led`）
 
-从 `v1.6.0.2` 起，BaseOS-MultiFrontend 内置命令行工具 `/usr/sbin/baseos-led`，向前端作者与系统脚本开放**电源绿灯、低电量红灯与橙色充电灯**三路独立控制接口，无需内核改动或 `/sys/class/gpio`。
+从 `v1.6.0.2` 起，BaseOS-MultiFrontend 内置命令行工具 `/usr/sbin/baseos-led`，向前端作者与系统脚本开放**电源绿灯、低电量红灯与橙色充电灯**三路独立控制接口，无需内核改动或 `/sys/class/gpio`，三颗灯可各自独立或同时驱动。
 
 ### 6.1 命令语法与支持动作
 
 ```sh
-baseos-led work   <on|off|auto|status>
-baseos-led lowpwr <on|off|auto|status>
+baseos-led work   <on|off|blink-slow|blink-fast|breathe|auto|status> [period_ms]
+baseos-led lowpwr <on|off|blink-slow|blink-fast|breathe|auto|status> [period_ms]
 baseos-led chg    <on|off|blink-slow|blink-fast|breathe|auto|status>
 ```
 
-| 目标参数 | 对应指示灯 | 支持动作 | 说明 |
-|---|---|---|---|
-| `work` | 电源指示灯（绿灯） | `on` / `off` / `auto` / `status` | 从设备树动态解析 `work_led` 引脚；`off` 切为高阻熄灭，`on` 强制点亮，`auto` 恢复输出交回内核管理 |
-| `lowpwr` | 低电量指示灯（红灯） | `on` / `off` / `auto` / `status` | 从设备树动态解析 `low_pwr_led` 引脚；`off` 熄灭，`on` 强制点亮，`auto` 恢复输出交回内核管理 |
-| `chg` | 充电指示灯（橙灯） | `on` / `off` / `blink-slow` / `blink-fast` / `breathe` / `auto` / `status` | 直接控制 AXP2202（I2C `0x34`）`REG 0x70`；支持常亮、熄灭、1 Hz 慢闪、4 Hz 快闪、硬件呼吸灯，以及 `auto` 交回芯片自动充放电指示 |
+| 目标参数 | 对应指示灯 | 支持动作 | 可选周期 `[period_ms]` | 说明 |
+|---|---|---|---|---|
+| `work` | 电源指示灯（绿灯） | `on` / `off` / `blink-slow` / `blink-fast` / `breathe` / `auto` / `status` | `breathe`: `300–20000`（默认 `2400`）<br>`blink-*`: `100–20000`（默认 `1000`/`250`） | 动态解析设备树 `work_led` 引脚；`off` 切高阻熄灭，`on` 常亮，`blink-*`/`breathe` 启动轻量后台软件 PWM，`auto` 恢复输出交回内核管理 |
+| `lowpwr` | 低电量指示灯（红灯） | `on` / `off` / `blink-slow` / `blink-fast` / `breathe` / `auto` / `status` | `breathe`: `300–20000`（默认 `2400`）<br>`blink-*`: `100–20000`（默认 `1000`/`250`） | 动态解析设备树 `low_pwr_led` 引脚，动作与 `work` 一致，可与 `work` 并发控制互不干扰 |
+| `chg` | 充电指示灯（橙灯） | `on` / `off` / `blink-slow` / `blink-fast` / `breathe` / `auto` / `status` | 不支持（芯片固定频率） | 直接控制 AXP2202（I2C `0x34`）`REG 0x70`；硬件支持常亮、熄灭、1 Hz 慢闪、4 Hz 快闪、硬件呼吸灯，以及 `auto` 交回芯片自动充放电指示 |
 
-> **兼容与稳定性说明：**
+> **兼容与实现说明：**
 > - `work` 与 `lowpwr` 通过切换 Allwinner PIO `CFG`（`0x1` 输出 / `0x7` IO Disable）实现控制，不抢占内核 `axp2202_battery` 驱动所有权；设置 `off` 后不会被内核 10 秒电量轮询覆盖反弹。
+> - `work` 与 `lowpwr` 的 `breathe`（125 Hz 余弦 Gamma 2.2 软件 PWM）和 `blink-*` 会在后台运行独立守护进程（PID 记录在 `/run/baseos-led-work.pid`、`/run/baseos-led-lowpwr.pid`，共享 `/run/baseos-led.lock` 防止同组 PIO 寄存器竞争），命令本身立即返回 `0`；再次对该灯执行任意控制命令时会自动停止旧进程。深度休眠（Suspend to RAM）期间 CPU 挂起，软件呼吸会随之暂停，唤醒后继续。
 > - `work` 与 `lowpwr` 的引脚号在运行时直接从 `/proc/device-tree/soc@03000000/twi@0x07081400/pmu/bat-power-supply/` 动态读取，跨 H700 机型自动适配；若个别机型设备树未定义对应节点，命令会返回非零退出码并在 `stderr` 提示。
-> - `chg` 的 `auto` 会读取设备树 `pmu_chgled_type` 恢复原厂默认充电灯策略；需要恢复默认行为时建议调用对应目标的 `auto`。
+> - `chg` 的 `auto` 会读取设备树 `pmu_chgled_type` 恢复原厂默认充电灯策略；前端退出或不需要自定义灯效时建议调用对应目标的 `auto`。
 
 ### 6.2 返回值与 `status` 输出
 
-- **退出码**：`0` 表示执行成功，`1` 表示硬件/设备树访问失败或当前机型不支持该灯，`2` 表示参数错误。
+- **退出码**：`0` 表示执行成功，`1` 表示硬件/设备树访问失败或当前机型不支持该灯，`2` 表示参数或周期范围错误。
 - **`status` 输出格式**：
-  - `baseos-led work status` / `baseos-led lowpwr status`：输出 `bank=<N> pin=<P> cfg=0x<C> dat=<0|1> pull=<0..3>`（其中 `cfg=0x1` 为输出使能，`cfg=0x7` 为关闭/高阻）。
-  - `baseos-led chg status`：输出 `bus=<B> reg0x70=0x<VV> mode=<off|on|blink-slow|blink-fast|breathe|auto>`。
+  - `baseos-led work status` / `baseos-led lowpwr status`：输出 `led=<work|lowpwr> bank=<N> pin=<P> cfg=0x<C> dat=<0|1> pull=<0..3> daemon=<running(pid=...)|none>`（其中 `cfg=0x1` 为输出使能，`cfg=0x7` 为关闭/高阻）。
+  - `baseos-led chg status`：输出 `led=chg bus=<B> addr=0x34 reg70=0x<VV> mode=<off|on|blink-slow|blink-fast|breathe|auto-type-a|auto-type-b|auto-breathe>`。
 
 ### 6.3 前端调用示例
 
 Shell 脚本：
 
 ```sh
-# 仅熄灭电源绿灯，保持其余灯不受影响
+# 熄灭或点亮单颗灯，其余灯不受影响
 if [ -x /usr/sbin/baseos-led ]; then
     /usr/sbin/baseos-led work off
+    /usr/sbin/baseos-led work on
 fi
 
-# 恢复电源绿灯为内核自动管理
-/usr/sbin/baseos-led work auto
-
-# 独立控制低电量红灯或橙色充电灯
-/usr/sbin/baseos-led lowpwr on
-/usr/sbin/baseos-led lowpwr off
-/usr/sbin/baseos-led chg blink-slow
+# 启动呼吸灯或闪烁（绿灯/红灯支持自定义周期 ms）
+/usr/sbin/baseos-led work breathe
+/usr/sbin/baseos-led work breathe 1200
+/usr/sbin/baseos-led lowpwr breathe 3000
+/usr/sbin/baseos-led lowpwr blink-fast
 /usr/sbin/baseos-led chg breathe
+
+# 三灯全部恢复系统默认自动管理
+/usr/sbin/baseos-led work auto
+/usr/sbin/baseos-led lowpwr auto
 /usr/sbin/baseos-led chg auto
 ```
 
-C / C++ 前端（建议先检测可执行文件存在，避免阻塞主线程）：
+C / C++ 前端（建议先检测可执行文件存在，命令本身非阻塞立即返回）：
 
 ```c
+#include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 
-static void baseos_set_led(const char *target, const char *action)
+static void baseos_set_led(const char *target, const char *action, int period_ms)
 {
     if (access("/usr/sbin/baseos-led", X_OK) != 0)
         return;
-    char cmd[96];
-    snprintf(cmd, sizeof(cmd), "/usr/sbin/baseos-led %s %s >/dev/null 2>&1", target, action);
+    char cmd[128];
+    if (period_ms > 0)
+        snprintf(cmd, sizeof(cmd), "/usr/sbin/baseos-led %s %s %d >/dev/null 2>&1", target, action, period_ms);
+    else
+        snprintf(cmd, sizeof(cmd), "/usr/sbin/baseos-led %s %s >/dev/null 2>&1", target, action);
     (void)system(cmd);
 }
 ```
@@ -269,7 +277,7 @@ headphone_pop_fix=false
 ## 10. 更新日志（Changelog）
 
 ### v1.6.0.2
-- **新增独立三灯控制工具（`/usr/sbin/baseos-led`）**：支持独立控制电源绿灯（`work`）、低电量红灯（`lowpwr`）与 AXP2202 橙色充电灯（`chg`）；`work`/`lowpwr` 动态读取设备树引脚并切换 PIO `CFG`（`on`/`off`/`auto`/`status`），不被内核 10 秒电量轮询覆盖；`chg` 通过 AXP2202 `REG 0x70` 支持 `on`/`off`/`blink-slow`/`blink-fast`/`breathe`/`auto`/`status`。
+- **新增独立三灯控制工具（`/usr/sbin/baseos-led`）**：支持独立或并发控制电源绿灯（`work`）、低电量红灯（`lowpwr`）与 AXP2202 橙色充电灯（`chg`）；`work`/`lowpwr` 动态读取设备树引脚并切换 PIO `CFG`，支持 `on`/`off`/`blink-slow`/`blink-fast`/`breathe`/`auto`/`status`（含 125 Hz 余弦 Gamma 2.2 软件呼吸灯与自定义周期 `[period_ms]`，不受内核 10 秒电量轮询覆盖）；`chg` 通过 AXP2202 `REG 0x70` 硬件支持 `on`/`off`/`blink-slow`/`blink-fast`/`breathe`/`auto`/`status`。
 - **早期背光压黑与亮屏同步**：native loader（`early-display.c` + `loader.c`）在保持 PWM0 初始化的同时将占空比与设备树 `lcd_backlight` 归零，防止内核 `disp2` 提前拉亮背光；由 `baseos-boot-anim` 在第 0 帧前 50 ms 以默认亮度 `50` 统一亮屏，并在 `.bosupd` A/B 升级、USB 存储、控制中心及无动画路径调用 `--wake-only` 提前亮屏。
 - **充电模式长按开机提速**：`charger-wait` 长按电源键退出充电模式开机时间从 `1000 ms` 缩短至 `512 ms`；`axp-off` 新增 `--set-onlevel` 辅助参数。
 - **修复 A/B 升级后 native loader 迁移**：`frontend-session` 在调用 `baseos-boot-migrate` 前先将 `/data` 重新挂载为 `rw`，修复因 `/data` 只读导致 `.bosupd` 升级后新版 native loader 静默跳过的问题。

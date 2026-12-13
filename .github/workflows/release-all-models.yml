@@ -385,9 +385,9 @@ jobs:
 
           ### 自 v1.6.0.1 以来的更新内容
           * **新增独立三灯控制命令行工具（`/usr/sbin/baseos-led`）**：
-            * 面向前端作者与系统脚本开放电源绿灯（`work`）、低电量红灯（`lowpwr`）与 AXP2202 橙色充电灯（`chg`）三路独立控制接口，详细调用方式见 [使用文档](https://github.com/dengzhan007/BaseOS-MultiFrontend/blob/main/docs/BASEOS-MULTIFRONTEND-GUIDE.md)。
-            * `work` / `lowpwr` 动态读取设备树引脚并切换 Allwinner PIO `CFG`（支持 `on` / `off` / `auto` / `status`），保留内核自动管理且不会被 10 秒电量轮询覆盖。
-            * `chg` 通过 AXP2202 I2C `REG 0x70` 硬件寄存器独立控制，支持 `on` / `off` / `blink-slow`（1 Hz）/ `blink-fast`（4 Hz）/ `breathe`（硬件呼吸灯）/ `auto` / `status`。
+            * 面向前端作者与系统脚本开放电源绿灯（`work`）、低电量红灯（`lowpwr`）与 AXP2202 橙色充电灯（`chg`）三路独立控制接口，支持三灯任意组合常亮、熄灭、闪烁、呼吸或交回自动管理，完整调用方式见 [使用文档](https://github.com/dengzhan007/BaseOS-MultiFrontend/blob/main/docs/BASEOS-MULTIFRONTEND-GUIDE.md#6-led-指示灯控制接口baseos-led)。
+            * `work` / `lowpwr` 动态读取设备树引脚并切换 Allwinner PIO `CFG`，支持 `on` / `off` / `blink-slow` / `blink-fast` / `breathe` / `auto` / `status`；其中呼吸（125 Hz 余弦 Gamma 2.2 软件 PWM，默认 `2400 ms`，可自定义 `300–20000 ms`）与闪烁（可自定义 `100–20000 ms`）通过独立后台守护进程与文件锁安全并发，切换命令时自动清理旧进程，且不被内核 10 秒电量轮询覆盖。
+            * `chg` 直接读写 AXP2202 I2C `REG 0x70` 硬件寄存器，支持 `on` / `off` / `blink-slow`（1 Hz）/ `blink-fast`（4 Hz）/ `breathe`（硬件呼吸灯）/ `auto` / `status`。
           * **早期背光压黑与开机动画/升级亮屏同步**：
             * 原生 loader（`early-display.c`）保持 PWM0 完整初始化同时将占空比置 0，并在移交内核前（`loader.c`）将设备树 `lcd_backlight` 原地归零，防止内核 `disp2` `smooth display` 提前拉亮背光造成黑屏漏光或闪烁。
             * 由 `baseos-boot-anim` 在第 0 帧渲染前 50 ms 以默认亮度（`50`）统一唤醒背光；同时在 `.bosupd` A/B 升级（`baseos-update apply`）、USB 大容量存储、控制中心及无开机动画路径通过 `baseos-boot-anim --wake-only` 提前亮屏，确保各分支画面可见。
@@ -434,9 +434,9 @@ jobs:
 
           ### What's New Since v1.6.0.1
           * **Independent 3-LED Control CLI (`/usr/sbin/baseos-led`)**:
-            * Exposes independent userspace control for the green power LED (`work`), red low-battery LED (`lowpwr`), and orange AXP2202 charging LED (`chg`) for frontend authors and system scripts. See the [usage guide](https://github.com/dengzhan007/BaseOS-MultiFrontend/blob/main/docs/BASEOS-MULTIFRONTEND-GUIDE.md) for full CLI reference.
-            * `work` and `lowpwr` resolve their SoC GPIO bank/pin dynamically from the device tree and switch Allwinner PIO `CFG` (`on` / `off` / `auto` / `status`) while keeping kernel battery-driver ownership and avoiding 10-second polling bounce.
-            * `chg` writes AXP2202 I2C `REG 0x70` directly, supporting `on`, `off`, `blink-slow` (1 Hz), `blink-fast` (4 Hz), `breathe` (hardware breathing), `auto`, and `status`.
+            * Exposes independent userspace control for the green power LED (`work`), red low-battery LED (`lowpwr`), and orange AXP2202 charging LED (`chg`) for frontend authors and system scripts; all three LEDs can run independently or simultaneously. See the [usage guide](https://github.com/dengzhan007/BaseOS-MultiFrontend/blob/main/docs/BASEOS-MULTIFRONTEND-GUIDE.md) for full CLI reference.
+            * `work` and `lowpwr` resolve their SoC GPIO bank/pin dynamically from the device tree and support `on`, `off`, `blink-slow`, `blink-fast`, `breathe`, `auto`, and `status`. Software `breathe` (125 Hz gamma-2.2 raised-cosine PWM, default `2400 ms`, customizable `300–20000 ms`) and `blink` (customizable `100–20000 ms`) run in per-LED background daemons synchronized with a PIO lock file and auto-cleaned on mode change, without kernel 10-second polling bounce.
+            * `chg` writes AXP2202 I2C `REG 0x70` directly, supporting hardware `on`, `off`, `blink-slow` (1 Hz), `blink-fast` (4 Hz), `breathe`, `auto`, and `status`.
           * **Early Backlight Deferral & Synchronized Wake**:
             * The native loader (`early-display.c`) keeps PWM0 initialized at 0% duty and patches device-tree `lcd_backlight` to `0` in-place (`loader.c`) so Linux `disp2` smooth display stays dark during kernel boot without early backlight glow.
             * `baseos-boot-anim` wakes the backlight at default brightness (`50`) 50 ms before frame 0; `.bosupd` A/B updates (`baseos-update apply`), USB storage mode, the control center, and no-animation boot paths wake the backlight explicitly via `baseos-boot-anim --wake-only`.
