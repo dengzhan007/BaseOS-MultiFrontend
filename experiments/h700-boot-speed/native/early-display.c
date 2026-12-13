@@ -73,9 +73,11 @@ static __attribute__((noinline)) int apply(const struct display_operation *opera
         } else if (op->kind == DISPLAY_UPDATE) {
             uint32_t bits = op->set_bits;
             /* Keep PWM0 pinmux/clock/enable/period initialized for Linux disp2 smooth display,
-             * while holding active duty at 0 until boot-anim / rcS sets brightness. */
+             * while holding backlight off until boot-anim / rcS sets brightness.
+             * H700 LCD PWM0 is active-low (lcd_pwm_pol=1, PWM_ACT_STA=0) with period=480
+             * (ENTIRE_CYCLES=479), so ACT_CYCLES=480 outputs 100% LOW (0% brightness). */
             if (op->address == 0x0300a064u && op->clear_mask == 0xffffu)
-                bits = 0;
+                bits = 480u;
             update(op->address, op->clear_mask, bits);
         } else if (op->kind == DISPLAY_WRITE || op->kind == DISPLAY_FRAMEBUFFER) {
             barrier(NULL);
