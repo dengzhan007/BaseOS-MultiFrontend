@@ -67,7 +67,24 @@ native_step() {
 	case "${NATIVE_GENERATION:-}" in *[!0-9a-f]*|'') exit 0 ;; esac
 	[ "${#NATIVE_GENERATION}" -eq 64 ] || exit 0
 	DONE="$NSTATE/done-$NATIVE_GENERATION"
-	[ ! -e "$DONE" ] || exit 0
+	if [ -e "$DONE" ]; then
+		done_state=
+		read -r done_state < "$DONE" 2>/dev/null || done_state=
+		case "$done_state" in
+		installed*)
+			if [ ! -e "$RUNNING" ] && [ -x "$HEALTH" ]; then
+				latch_cur=$("$HEALTH" --stock-latch 2>/dev/null | { read -r _ _ s && printf '%s' "$s"; })
+				if [ "$latch_cur" = other ]; then
+					rm -f "$DONE" "$NSTATE/attempts-$NATIVE_GENERATION" && sync
+				else
+					exit 0
+				fi
+			else
+				exit 0
+			fi ;;
+		*) exit 0 ;;
+		esac
+	fi
 	if ! mkdir -p "$NSTATE" 2>/dev/null || ! { printf '' >> "$NSTATE/install.log"; } 2>/dev/null; then
 		exit 0
 	fi
