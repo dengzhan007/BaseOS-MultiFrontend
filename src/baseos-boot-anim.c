@@ -25,10 +25,11 @@
 #define LOCK_PATH       "/run/boot-anim.running"
 #define VIDEO_DONE_PATH "/run/boot-anim.video-done"
 #define WORK_LED_PATH   "/sys/class/power_supply/axp2202-battery/work_led"
-#define DISP_LCD_SET_BRIGHTNESS 0x102
-#define DISP_LCD_GET_BRIGHTNESS 0x103
-#define WAKE_DEFAULT_BRIGHTNESS 180u
-#define WAKE_PREROLL_MS         50
+#define DISP_LCD_SET_BRIGHTNESS   0x102
+#define DISP_LCD_GET_BRIGHTNESS   0x103
+#define DISP_LCD_BACKLIGHT_ENABLE 0x104
+#define WAKE_DEFAULT_BRIGHTNESS   180u
+#define WAKE_PREROLL_MS           50
 static char g_conf_path[512]  = "/mnt/sdcard/linkSlot/Config/boot_intro.conf";
 static char g_state_path[512] = "/mnt/sdcard/linkSlot/Config/slot.state";
 static char g_anim_path[512]  = "/mnt/sdcard/linkSlot/Metadata/gba_boot.anim";
@@ -73,21 +74,20 @@ static void wake_display_and_led(int preroll_ms) {
 	}
 
 	int dfd = open("/dev/disp", O_RDWR | O_CLOEXEC);
-	int woke_bl = 0;
 	if (dfd >= 0) {
 		unsigned long args[4] = { 0, 0, 0, 0 };
 		int cur = ioctl(dfd, DISP_LCD_GET_BRIGHTNESS, args);
-		if (cur <= 0) {
-			args[1] = WAKE_DEFAULT_BRIGHTNESS;
-			if (ioctl(dfd, DISP_LCD_SET_BRIGHTNESS, args) == 0)
-				woke_bl = 1;
-		}
+		unsigned long target = (cur > 0 && cur <= 255) ? (unsigned long)cur : WAKE_DEFAULT_BRIGHTNESS;
+		args[1] = 0;
+		(void)ioctl(dfd, DISP_LCD_BACKLIGHT_ENABLE, args);
+		args[1] = target;
+		(void)ioctl(dfd, DISP_LCD_SET_BRIGHTNESS, args);
 		close(dfd);
 	}
 
 	/* Allow ~3 frames (50 ms) for backlight boost/LCD warm-up before frame 0
 	 * starts moving so the opening frames are not lost in darkness. */
-	if (woke_bl && preroll_ms > 0) {
+	if (preroll_ms > 0) {
 		struct timespec ts = { 0, (long)preroll_ms * 1000000L };
 		nanosleep(&ts, NULL);
 	}
