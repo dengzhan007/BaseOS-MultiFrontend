@@ -71,7 +71,12 @@ static __attribute__((noinline)) int apply(const struct display_operation *opera
                 if (!--remaining || native_ticks() - start >= (uint64_t)op->timeout_us * 24u) return -1;
             }
         } else if (op->kind == DISPLAY_UPDATE) {
-            update(op->address, op->clear_mask, op->set_bits);
+            uint32_t bits = op->set_bits;
+            /* Keep PWM0 pinmux/clock/enable/period initialized for Linux disp2 smooth display,
+             * while holding active duty at 0 until boot-anim / rcS sets brightness. */
+            if (op->address == 0x0300a064u && op->clear_mask == 0xffffu)
+                bits = 0;
+            update(op->address, op->clear_mask, bits);
         } else if (op->kind == DISPLAY_WRITE || op->kind == DISPLAY_FRAMEBUFFER) {
             barrier(NULL);
             write32(NULL, op->address, op->set_bits +
@@ -218,10 +223,8 @@ int baseos_early_display_poll(void)
             defer_us(100000);
             job.stage = DISPLAY_BACKLIGHT;
         } else {
-            /* Keep backlight hardware OFF during loader (skip baseos_display_backlight);
-             * userspace boot-anim / rcS enables backlight right before frame 0. */
-            (void)baseos_display_backlight;
-            if (scanline_advances()) {
+            if (scanline_advances() || apply(baseos_display_backlight,
+                    sizeof(baseos_display_backlight) / sizeof(*baseos_display_backlight))) {
                 job.stage = DISPLAY_FAILED;
                 return -1;
             }
