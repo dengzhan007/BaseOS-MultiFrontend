@@ -28,7 +28,7 @@
 #define DISP_LCD_SET_BRIGHTNESS   0x102
 #define DISP_LCD_GET_BRIGHTNESS   0x103
 #define DISP_LCD_BACKLIGHT_ENABLE 0x104
-#define WAKE_DEFAULT_BRIGHTNESS   180u
+#define WAKE_DEFAULT_BRIGHTNESS   50u
 #define WAKE_PREROLL_MS           50
 static char g_conf_path[512]  = "/mnt/sdcard/linkSlot/Config/boot_intro.conf";
 static char g_state_path[512] = "/mnt/sdcard/linkSlot/Config/slot.state";

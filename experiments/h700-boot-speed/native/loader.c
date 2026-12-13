@@ -241,6 +241,11 @@ __attribute__((noinline)) int baseos_prepare_logo(void *tree)
         fdt_setprop_u32(tree, display, "boot_disp1", BASEOS_DISPLAY_BOOT_DISP1) ||
         fdt_setprop_u32(tree, display, "boot_disp2", BASEOS_DISPLAY_BOOT_DISP2)) return -1;
     if (logo->bytes && fdt_setprop_string(tree, display, "boot_fb0", description)) return -1;
+    /* Keep Linux disp2 smooth-display initial backlight at 0 so the panel stays dark
+     * until userspace (baseos-boot-anim / rcS) explicitly wakes it. */
+    int lcd0 = fdt_path_offset(tree, "/soc@03000000/lcd0@01c0c000");
+    if (lcd0 >= 0 && fdt_getprop(tree, lcd0, "lcd_backlight", NULL))
+        (void)fdt_setprop_u32(tree, lcd0, "lcd_backlight", 0);
     return 1;
 }
 
