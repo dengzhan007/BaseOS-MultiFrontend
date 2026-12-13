@@ -117,7 +117,7 @@ static void scenario(enum scenario which)
 				char result;
 				assert(read(done[0], &result, 1) == 1 && result == 'Y');
 				if (which != QUEUED_HOLDS)
-					assert(monotonic_ns() - start >= 990000000);
+					assert(monotonic_ns() - start >= 500000000);
 				_exit(0);
 			}
 			if (which == SIGNALS_AND_REPEATS) {

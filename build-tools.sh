@@ -127,8 +127,8 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
 fi
 
 # Early boot helpers: PMIC shutdown, charger input, timing and native acceptance.
-if [ -x "$TOOLS/axp-off" ] && [ -x "$TOOLS/baseos-boot-anim" ] && [ -x "$TOOLS/baseos-regs" ] && [ -x "$TOOLS/boot-clock" ] && [ -x "$TOOLS/charger-wait" ] && [ -x "$TOOLS/native-health" ]; then
-  echo "reusing tools: axp-off baseos-boot-anim baseos-regs boot-clock charger-wait native-health"
+if [ -x "$TOOLS/axp-off" ] && [ -x "$TOOLS/baseos-boot-anim" ] && [ -x "$TOOLS/baseos-led" ] && [ -x "$TOOLS/baseos-regs" ] && [ -x "$TOOLS/boot-clock" ] && [ -x "$TOOLS/charger-wait" ] && [ -x "$TOOLS/native-health" ]; then
+  echo "reusing tools: axp-off baseos-boot-anim baseos-led baseos-regs boot-clock charger-wait native-health"
 else
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   -v "$TOOLS":/out -v "$HERE/src":/src:ro baseos-alpine-cn:3.20 sh -euc '
@@ -139,7 +139,8 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /out/native-health /src/native-health.c
   gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /out/baseos-regs /src/baseos-regs.c
   gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /out/baseos-boot-anim /src/baseos-boot-anim.c
-  strip /out/axp-off /out/charger-wait /out/boot-clock /out/native-health /out/baseos-regs /out/baseos-boot-anim
+  gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /out/baseos-led /src/baseos-led.c
+  strip /out/axp-off /out/charger-wait /out/boot-clock /out/native-health /out/baseos-regs /out/baseos-boot-anim /out/baseos-led
 '
 fi
 

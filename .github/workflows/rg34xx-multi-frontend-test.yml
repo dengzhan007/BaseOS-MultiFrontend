@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "main"
+      - "feat/rg34xx-fast-power-and-backlight-sync"
     paths-ignore:
       - "**.md"
       - "docs/**"
@@ -129,13 +130,13 @@ jobs:
             rm -f work/tools/fbsplash work/tools/baseos-control-center \
                   work/tools/gptgrow work/tools/gptslot work/tools/axp-off \
                   work/tools/charger-wait work/tools/boot-clock \
-                  work/tools/native-health work/tools/baseos-regs work/tools/baseos-boot-anim
+                  work/tools/native-health work/tools/baseos-regs work/tools/baseos-boot-anim work/tools/baseos-led
             # The dropped binaries must not be reported as a validated cache.
             valid=0
             stale=1
           else
             for tool in busybox dropbearmulti curl fbsplash baseos-control-center \
-              gptgrow gptslot charger-wait boot-clock native-health baseos-regs baseos-boot-anim \
+              gptgrow gptslot charger-wait boot-clock native-health baseos-regs baseos-boot-anim baseos-led \
               axp-off e2fsck sftp-server adbd avahi-daemon; do
               if [ ! -x "work/tools/$tool" ]; then
                 echo "cached tool missing: $tool"
@@ -208,12 +209,38 @@ jobs:
       - name: QEMU userspace boot smoke test
         run: sh ./test-boot-qemu.sh rg34xx
 
+      - name: Restore mainline U-Boot source cache for SPL
+        id: uboot-cache
+        uses: actions/cache@v4
+        with:
+          path: work/h700-loader/mainline/u-boot-v2026.10.tar.gz
+          key: h700-mainline-uboot-v2026.10
+
+      - name: Fetch mainline U-Boot source if not cached
+        if: steps.uboot-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/h700-loader/mainline
+          archive="work/h700-loader/mainline/u-boot-v2026.10.tar.gz"
+          curl -fsSL https://github.com/u-boot/u-boot/archive/refs/tags/v2026.10.tar.gz -o "$archive"
+
+      - name: Build RG34XX native loader from source (with early-display changes)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld
+          python3 -m pip install --quiet capstone unicorn
+          docker rm -f baseos-h700-mainline >/dev/null 2>&1 || true
+          docker run -d --name baseos-h700-mainline ubuntu:24.04 sleep infinity
+          docker exec baseos-h700-mainline bash -c "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gcc g++ make bison flex bc libssl-dev libgnutls28-dev device-tree-compiler python3 python3-setuptools swig python3-dev gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu >/dev/null"
+          rm -rf work/rg34xx/native-release
+          python3 experiments/h700-boot-speed/native/build-release.py rg34xx work/rg34xx/native-release
+          docker rm -f baseos-h700-mainline >/dev/null 2>&1 || true
+
       - name: Assemble and verify full RG34XX image
-        # Without the model's native boot files the composed rootfs carries no
-        # /etc/baseos/native-generation. The updater on a native device then
-        # rejects the payload as "no native boot files" before any progress is
-        # shown. The files are the verified set shipped in the repository.
-        run: sh ./build-image.sh rg34xx --native-release manifest/native/rg34xx
+        run: sh ./build-image.sh rg34xx --native-release work/rg34xx/native-release/release
 
       - name: Build A/B system upgrade package
         run: sh ./build-update.sh rg34xx
