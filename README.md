@@ -1,6 +1,6 @@
 # BaseOS-MultiFrontend
 
-**BaseOS-MultiFrontend** 是面向 **Anbernic H700 全系列 11 款掌机** 的轻量、极速多前端系统底座，基于上游 [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS)（`v1.6.0-pre`）增强而来。它在保留原生极速启动与最小化 BusyBox 架构的同时，提供零修改多前端管理、多 Profile 隔离、60fps GBA BIOS 开机动画、独立 LED 控制接口与全机型统一发布。
+**BaseOS-MultiFrontend** 是面向 **Anbernic H700 全系列 11 款掌机** 的轻量、极速多前端系统底座，基于上游 [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS)（`v1.6.0-pre`）增强而来。它在保留原生极速启动与最小化 BusyBox 架构的同时，提供零修改多前端管理、多 Profile 隔离、60fps GBA BIOS 开机动画、独立三灯控制接口与全机型统一发布。
 
 > BaseOS-MultiFrontend is a fast, minimal BusyBox-based OS for all **11 Anbernic H700 handhelds**, built on top of [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS) with a multi-frontend control center, zero-patch path mapping, a 60fps GBA BIOS boot animation player, an independent 3-LED control CLI (`baseos-led`), and boot/shutdown reliability improvements.
 
@@ -15,14 +15,14 @@
 - **共享与隔离自动映射**：`Games/`（ROMs）、`Saves/`（电池存档）、`Bios/`、`Cheats/`、`Overlays/`、`Shaders/` 跨前端自动共享；收藏、最近游玩、前端设置、即时存档按 Profile 独立隔离，退出时按 LIFO 顺序安全卸载。
 - **图形控制中心与诊断**：开机按住 **L1 或 R1** 进入多前端选择器，支持一键切换默认前端、重命名/删除 Profile 与程序包、中/英文切换、全按键与摇杆测试及 USB 存储入口。
 - **60fps 开机动画与背光同步（`baseos-boot-anim`）**：native loader 早期压黑背光并由 `baseos-boot-anim` 在第 0 帧前统一亮屏，支持双缓冲 VSync 60fps 渲染、ALSA 音频同步、SBMK 原生遮罩、`lcd3x` / `grid` / `scanlines` 着色器及 `fast_resume_only` 模式。
-- **独立三灯控制接口（`/usr/sbin/baseos-led`）**：向前端作者与脚本开放电源绿灯（`work`）、低电量红灯（`lowpwr`）与 AXP2202 橙色充电灯（`chg`）三路独立控制，支持 `on` / `off` / `auto` / `status`，充电灯额外支持 `blink-slow` / `blink-fast` / `breathe`，详阅 [LED 控制文档](docs/BASEOS-MULTIFRONTEND-GUIDE.md#6-led-指示灯控制接口baseos-led)。
+- **独立三灯控制接口（`/usr/sbin/baseos-led`）**：向前端作者与脚本开放电源绿灯（`work`）、低电量红灯（`lowpwr`）与 AXP2202 橙色充电灯（`chg`）三路独立控制，三灯均支持 `on` / `off` / `blink-slow` / `blink-fast` / `breathe` / `auto` / `status`（绿灯与红灯支持自定义呼吸/闪烁周期 `period_ms` 且可并发驱动），详阅 [LED 控制文档](docs/BASEOS-MULTIFRONTEND-GUIDE.md#6-led-指示灯控制接口baseos-led)。
 - **极速启动与安全关机**：融合上游 v1.6.0-pre 原生快启，支持 512ms 充电模式长按开机、首帧前 `/data` 只读挂载、首帧后 2s 宽限期延迟后台服务（SSH/ADB/Wi-Fi）及关机前安全卸载分区，并完整保留 **Mesa PanVK Vulkan** 驱动支持。
 
 ![BaseOS startup time across releases](assets/boot-times.svg)
 
 ## 近期更新 / Recent Changes（v1.6.0.2）
 
-- 新增 `/usr/sbin/baseos-led` 三路独立 LED 控制工具（`work` / `lowpwr` / `chg`），方便前端作者按需控制点亮、熄灭、闪烁、呼吸或交回自动管理。
+- 新增 `/usr/sbin/baseos-led` 三路独立 LED 控制工具（`work` / `lowpwr` / `chg`），三灯均支持常亮、熄灭、闪烁、呼吸与交回自动管理，其中绿灯与红灯支持自定义呼吸/闪烁周期（`period_ms`）并可三灯同时驱动。
 - 实现 native loader 早期背光压黑并与 `baseos-boot-anim`、`.bosupd` A/B 升级、USB 存储及控制中心统一亮屏同步。
 - 充电模式长按开机时间由 `1000 ms` 缩短至 `512 ms`，并修复 `frontend-session` 在 `/data` 只读时跳过 `baseos-boot-migrate` 的问题。
 - 完整更新记录见 [更新日志（Changelog）](docs/BASEOS-MULTIFRONTEND-GUIDE.md#10-更新日志changelog)。
