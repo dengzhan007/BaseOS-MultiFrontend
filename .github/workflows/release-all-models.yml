@@ -101,12 +101,12 @@ jobs:
             rm -f work/tools/fbsplash work/tools/baseos-control-center \
                   work/tools/gptgrow work/tools/gptslot work/tools/axp-off \
                   work/tools/charger-wait work/tools/boot-clock \
-                  work/tools/native-health work/tools/baseos-regs work/tools/baseos-boot-anim
+                  work/tools/native-health work/tools/baseos-regs work/tools/baseos-boot-anim work/tools/baseos-led
             valid=0
             stale=1
           else
             for tool in busybox dropbearmulti curl fbsplash baseos-control-center \
-              gptgrow gptslot charger-wait boot-clock native-health baseos-regs baseos-boot-anim \
+              gptgrow gptslot charger-wait boot-clock native-health baseos-regs baseos-boot-anim baseos-led \
               axp-off e2fsck sftp-server adbd avahi-daemon; do
               if [ ! -x "work/tools/$tool" ]; then
                 valid=0
