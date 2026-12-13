@@ -1,195 +1,99 @@
 # BaseOS-MultiFrontend
 
-BaseOS is a small, fast operating system for Anbernic RG XX handhelds. It
-handles the hardware and starts your choice of frontend:
-[NextUI](https://nextui.loveretro.games), [Slot](https://slot-cfw.fyi),
-[spruceOS](https://spruceui.github.io), or your own. It has no menu of its own.
+**BaseOS-MultiFrontend** 是面向 **Anbernic H700 全系列 11 款掌机** 的轻量、极速多前端系统底座，基于上游 [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS)（`v1.6.0-pre`）增强而来。它在保留原生极速启动与最小化 BusyBox 架构的同时，提供零修改多前端管理、多 Profile 隔离、60fps GBA BIOS 开机动画与全机型统一发布。
 
-**[Installation guide](https://github.com/pvaibhav/BaseOS/wiki/BaseOS-Install-Guide)**
+> BaseOS-MultiFrontend is a fast, minimal BusyBox-based OS for all **11 Anbernic H700 handhelds**, built on top of [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS) with a multi-frontend control center, zero-patch path mapping, a 60fps GBA BIOS boot animation player, and boot/shutdown reliability improvements.
 
-## Startup time
+- **[完整使用与特性文档（中文）](docs/BASEOS-MULTIFRONTEND-GUIDE.md)** — 安装、多前端管理、开机动画配置、控制中心与排障
+- **[下载最新全机型发行版（Releases）](https://github.com/dengzhan007/BaseOS-MultiFrontend/releases/latest)** — 完整刷写镜像 `.img.zip` 与无损 A/B 升级包 `.bosupd`
+- **[构建与技术文档](CONTRIBUTING.md)** — 本地构建、测试与内核/启动链技术细节
 
-![Total BaseOS startup time across releases, from about 6.7 seconds to 2.65 seconds in v1.6.0-pre](assets/boot-times.svg)
+## 核心特性 / Highlights
 
-These times include kernel loading but not frontend loading. The dotted point is
-the current v1.6.0 pre-release (`2.65 s` on RG SP, `2.56 s` on RG28XX).
+- **全 11 款 H700 机型统一支持**：`rg28xx`、`rg34xx`、`rg34xxsp`、`rg35xxplus`、`rg35xxh`、`rg35xxpro`、`rg35xxsp`、`rg40xxh`、`rg40xxv`、`rgcubexx`、`rgsp`。
+- **零修改多前端管理**：在 `Frontends/<id>/` 下直接放入完整解压的 **linkSlot / Slot**、**NextUI**、**spruceOS** 或自定义前端，无需修改前端源码即可共存与切换；同一前端支持创建多个独立 Profile。
+- **共享与隔离自动映射**：`Games/`（ROMs）、`Saves/`（电池存档）、`Bios/`、`Cheats/`、`Overlays/`、`Shaders/` 跨前端自动共享；收藏、最近游玩、前端设置、即时存档按 Profile 独立隔离，退出时按 LIFO 顺序安全卸载。
+- **图形控制中心与诊断**：开机按住 **L1 或 R1** 进入多前端选择器，支持一键切换默认前端、重命名/删除 Profile 与程序包、中/英文切换、全按键与摇杆测试及 USB 存储入口。
+- **60fps GBA BIOS 开机动画（`baseos-boot-anim`）**：支持双缓冲 VSync 60fps 渲染、ALSA 音频同步、SBMK 原生遮罩、`lcd3x` / `grid` / `scanlines` 着色器及 `fast_resume_only` 模式。
+- **极速启动与安全关机**：融合上游 v1.6.0-pre 原生快启，新增首帧前 `/data` 只读挂载、首帧后 2s 宽限期延迟后台服务（SSH/ADB/Wi-Fi）及关机前安全卸载分区，并完整保留 **Mesa PanVK Vulkan** 驱动支持。
 
-v1.4.0 also loads NextUI about 0.7 seconds faster and Slot about 0.3 seconds
-faster; v1.6.0-pre brings RG SP power-on to Slot's first frame down to 5.45 s.
+![BaseOS startup time across releases](assets/boot-times.svg)
 
-## Features
+## 快速开始 / Quick Start
 
-- Display, sound, controls, Wi-Fi, HDMI, LEDs and deep sleep support.
-- A small system with minimal background activity.
-- Automatic expansion to use the full SD card on first boot.
-- Updates by copying one file to your card. Games, saves and settings stay put.
-- SSH/SFTP over Wi-Fi and adb over USB, enabled by default.
-- USB storage mode to access your card from a computer.
-- Optional startup sound: put `startup_sound.wav` at the root of TF1's BASEOS
-  partition. Use a short WAV clip; other formats are not supported.
-
-## Installation and updates
-
-For a fresh install, [download your model's BaseOS-MultiFrontend release](https://github.com/dengzhan007/BaseOS-MultiFrontend/releases/latest),
-unzip its `.img.zip` and flash the `.img` to TF1. Flashing erases the card.
-Then add a frontend using TF1's visible `BASEOS` volume or a separate TF2 card.
-**Do not reformat TF1 after flashing BaseOS.** A usable TF2 card takes priority.
-
-Use one frontend per card. FAT32 works with all three frontends; NextUI also
-supports exFAT on TF2. Follow the
-[installation guide](https://github.com/pvaibhav/BaseOS/wiki/BaseOS-Install-Guide)
-for one-card or two-card setup.
-
-To update BaseOS, copy your model's `.bosupd` to the root of your frontend card
-and restart. Keep power connected during the v1.4.0 update's one-time startup
-optimisation, and let it finish without switching off. From v1.5.2, the new
-boot method installs at any battery level. It takes a few seconds on the first
-start after the update, while the screen shows "SPEEDING UP BOOT".
-
-If startup looks wrong, check `baseos-boot.log` at the root of the card. It
-says which startup ran and why.
-
-### Frontends
-
-BaseOS can manage several frontends without patching their source or payload.
-For the multi-frontend selector, put each complete, already-installed frontend
-tree in its own `Frontends/<id>/` directory, preserving hidden folders and the
-original entry point. The directory ID is user-chosen and does not need to
-match a known frontend name. BaseOS writes compatibility metadata under
-`.baseos/compat/`, outside the frontend tree. Existing card-root installs
-remain supported through the same structure-based adapter resolver.
-
-Hold **L1 or R1** (either one; not both) while powering on to open the selector.
-**MENU** retains priority for USB Mass Storage maintenance. The selector can
-launch once, set the default, enable/disable, and safely uninstall packages.
-
-Managed packages can share one program payload across independent profiles.
-ROMs in `Games/` and battery saves in `Saves/` are shared; favourites,
-recents, settings and save states are profile-private. See the
-[RG34XX multi-frontend test guide](docs/RG34XX-MULTI-FRONTEND-TEST.md) for
-package layout, compatibility rules and validation.
-
-- **NextUI:** [official v6.15.0 and later](https://github.com/LoveRetro/NextUI/releases/latest)
-  support H700 natively. Extract the `-base.zip` or `-all.zip` archive before
-  placing it on the card. For multi-frontend use, put the complete installed
-  tree under `Frontends/NextUI/`, including the hidden `.system/` directory.
-  BaseOS does not run vendor-specific archive updaters during boot. You don't
-  need a separate H700 fork or the stock-OS `dmenu.bin` setup.
-  [NextUI installation guide](https://nextui.loveretro.games/getting-started/installation/).
-- **Slot:** extract its [H700 release](https://github.com/BrandonKowalski/slot/releases/latest)
-  and copy the contents of `slot-<version>` to the card root, including the
-  complete `System/` folder. For multi-frontend use, keep that complete tree
-  under `Frontends/Slot/`. The compatibility layer detects the AArch64 ELF
-  payload by file signature, without relying on its filename. Put unzipped
-  games in `Games/GB/`, `Games/GBC/` or `Games/GBA/`, and
-  optional BIOS files in `BIOS/`. Update by replacing `System/` with the
-  folder from the new release. [Slot guide](https://slot-cfw.fyi).
-  For RetroAchievements, cheats and a few extra goodies, try
-  [LUCKLUCK-SLOT](https://github.com/RetroGame66/LUCKLUCK-SLOT), based on
-  [slot-cfw/slot](https://github.com/slot-cfw/slot). Both use the original
-  `System/slot` entry point.
-- **spruceOS:** extract the full [release archive](https://github.com/spruceUI/spruceOS/releases/latest)
-  and copy all contents, including hidden folders, to the card root for a
-  traditional single-frontend setup. For multi-frontend use, place the complete
-  tree under `Frontends/spruceOS/`; the structure-based adapter recognises
-  the generic `*/scripts/runtime.sh` entrypoint pattern and supplies
-  card-root path aliases.
-  The
-  [spruceOS Installer](https://github.com/spruceUI/spruceOS-Installer/releases/latest)
-  can set up a separate TF2 card; skip its TF1 image step if BaseOS is already
-  installed. [spruceOS installation guide](https://github.com/spruceUI/spruceOS/wiki/01.-Installation-Instructions).
-- **Your own frontend:** BaseOS first accepts standard package-root scripts
-  such as `launch.sh`, then recognises structural layouts such as any
-  `.system/h700/paks/<package>.pak/launch.sh`, `*/scripts/runtime.sh`, and
-  AArch64 ELF payloads under `System/`. No product name or binary basename
-  is required. Scripts run through `/bin/sh`; ELF files use the system loader.
-
-
-### 多前端使用方法（Quick Start / 中文指南）
-
-BaseOS-MultiFrontend 支持全 **11 款 H700 机型**（`rg28xx`、`rg34xx`、`rg34xxsp`、`rg35xxplus`、`rg35xxh`、`rg35xxpro`、`rg35xxsp`、`rg40xxh`、`rg40xxv`、`rgcubexx`、`rgsp`），无需修改任何第三方前端源码即可在同一张卡上共存、切换多个前端。
-
-1. **下载与刷写**：前往 [Releases 页面](https://github.com/dengzhan007/BaseOS-MultiFrontend/releases/latest) 下载对应机型的 `BaseOS-MultiFrontend-<机型>-<版本>.img.zip` 刷入 TF1（已有 BaseOS A/B 卡直接将 `.bosupd` 复制到数据卡根目录重启即可升级）。
-2. **放置多个前端**：在数据卡（插了 TF2 则为 TF2，否则为 TF1 的可见分区）根目录新建 `Frontends/`，把每个完整解压后的前端目录分别放进 `Frontends/<自定义名称>/`（保留隐藏目录与原入口文件），例如：
+1. **下载并刷写镜像**
+   前往 [Releases 页面](https://github.com/dengzhan007/BaseOS-MultiFrontend/releases/latest) 下载对应机型的 `BaseOS-MultiFrontend-<机型>-<版本>.img.zip`，解压后刷入 **TF1**（已有 BaseOS A/B 卡可直接将 `.bosupd` 放到活动数据卡根目录重启无损升级）。首次开机将自动扩容可见分区，**刷写后请勿重新格式化 TF1**。
+2. **放入一个或多个前端**
+   在数据卡（插了 TF2 则优先用 TF2，否则为 TF1 的可见 `BASEOS` 分区）根目录新建 `Frontends/`，把每个完整解压后的前端放入独立子目录（保留隐藏目录与原入口）：
    - `Frontends/linkSlot/`（或 `Frontends/Slot/`）：包含完整的 `System/` 目录
-   - `Frontends/NextUI/`：包含完整的 `.system/` 等目录
+   - `Frontends/NextUI/`：包含完整的 `.system/` 等目录（推荐官方 v6.15.0+）
    - `Frontends/spruceOS/`：包含完整的 `*/scripts/runtime.sh` 与隐藏目录
-3. **共享与隔离目录规则**：
-   - **跨前端共享**：游戏 ROM 统一放根目录 `Games/`，电池存档统一放 `Saves/`，BIOS 放 `Bios/`（或 `BIOS/`），不同前端的旧目录名由 BaseOS 自动映射。
-   - **按配置隔离**：收藏、最近游玩、前端设置、即时存档等按 Profile 独立保存，互不覆盖。
-4. **开机快捷键**：
-   - 开机时按住 **L1 或 R1（任选其一）**：进入 **前端选择器 / 控制中心**。
-   - 开机时按住 **MENU**：进入 **USB 大容量存储模式**（插线直连电脑传文件）。
-   - 不按组合键：直接启动已设定的默认前端。
-5. **前端选择器按键说明**：
-   - **方向键**：上下选择前端 / 配置 Profile
-   - **A**：临时启动所选前端（不改默认项）
-   - **START**：设为默认前端并立即启动
-   - **SELECT**：启用 / 停用当前条目
-   - **Y / R1**：重命名配置 Profile / 重命名前端包
-   - **L1 / X**：删除当前配置 Profile / 删除整个前端程序（均保留 `Games/` 与 `Saves/`）
-   - 诊断页内可按 **L1** 切换中/英文，支持全按键/摇杆测试及一键重启进 USB 存储模式。
+3. **放置游戏与存档**
+   游戏 ROM 统一放根目录 `Games/`，电池存档放 `Saves/`，BIOS 放 `Bios/`（或 `BIOS/`），BaseOS 会按需映射各前端的原有目录名。
+4. **开机快捷键**
+   - **不按组合键**：直接启动已设定的默认前端
+   - **按住 L1 或 R1（任选其一）**：进入 **前端选择器 / 控制中心**
+   - **按住 MENU**：进入 **USB 大容量存储模式**（插线直连电脑传文件）
 
-更完整的目录结构、多 Profile 管理、故障排查与 A/B 升级说明，请参阅 [多前端详细使用指南（中文）](docs/RG34XX-MULTI-FRONTEND-USER-GUIDE.md)。
+### 前端选择器按键
 
-## Settings
+| 按键 | 功能 |
+|---|---|
+| 方向键 上 / 下 | 切换前端 / 配置 Profile |
+| **A** | 临时启动所选前端（不改默认项） |
+| **START** | 设为默认前端并立即启动 |
+| **SELECT** | 启用 / 停用当前条目 |
+| **Y** / **R1** | 重命名当前 Profile / 重命名前端程序包 |
+| **L1** / **X** | 删除当前 Profile / 删除整个前端程序包（均保留 `Games/` 与 `Saves/`） |
 
-Edit `baseos.conf` at the root of TF1's visible partition, then restart.
-Settings stay on TF1 even when your frontend is on TF2, and they survive OS
-updates.
+> 完整目录结构、多 Profile 规则、开机动画 `boot_intro.conf` 配置与故障排查，请参阅 **[BaseOS-MultiFrontend 使用与特性文档](docs/BASEOS-MULTIFRONTEND-GUIDE.md)**。
+
+## 系统配置（`baseos.conf`）
+
+在 TF1 可见分区根目录编辑 `baseos.conf` 后重启生效（即使前端在 TF2 上，该文件仍保存在 TF1 且跨升级保留）：
 
 ```ini
 hostname=my-handheld
 mdns=true
+ssh_password=root
+headphone_pop_fix=false
 ```
 
-- **`hostname`**: your device's network name. Defaults to its model ID, such as
-  `rg34xxsp`. Use 1–63 letters, digits or hyphens, with no hyphen at either end.
-- **`mdns`**: connect using `<hostname>.local` over Wi-Fi. Enabled by default.
-  Set `false` to disable it.
-- **`ssh_password`**: set your SSH password. Defaults to `root` if omitted or
-  empty. `baseos.conf` holds it as plain text, so don't reuse an
-  important password. Write it without quotes. BaseOS trims surrounding spaces.
-- **`headphone_pop_fix`**: set `true` to try the headphone exit-pop fix. It is
-  off by default because it can use more battery while awake. The speaker pop fix is
-  always enabled. See [audio support](docs/05-runtime-power-network.md#speaker-and-headphone-pop-repair).
+- **`hostname`**：局域网主机名，默认为机型标识（如 `rg34xxsp`）。
+- **`mdns`**：是否开启 `<hostname>.local` 访问，默认 `true`。
+- **`ssh_password`**：SSH/SFTP 密码，留空默认 `root`（明文存储，请勿使用重要密码）。
+- **`headphone_pop_fix`**：设为 `true` 尝试启用耳机退出爆音修复（默认 `false`；扬声器爆音修复始终开启）。
 
-Omitted settings use their defaults. Lines starting with `#` are comments, but
-a `#` within an SSH password is part of the password.
+## 支持机型 / Supported Devices
 
-## USB access
+| 机型标识 | 掌机型号 | Wi-Fi / 蓝牙 |
+|---|---|---|
+| `rg28xx` | Anbernic RG28XX | 无 |
+| `rg34xx` | Anbernic RG34XX | 支持 |
+| `rg34xxsp` | Anbernic RG34XX SP | 支持 |
+| `rg35xxplus` | Anbernic RG35XX Plus / 2024 | 支持 |
+| `rg35xxh` | Anbernic RG35XX H | 支持 |
+| `rg35xxpro` | Anbernic RG35XX Pro | 支持 |
+| `rg35xxsp` | Anbernic RG35XX SP | 支持 |
+| `rg40xxh` | Anbernic RG40XX H | 支持 |
+| `rg40xxv` | Anbernic RG40XX V | 支持 |
+| `rgcubexx` | Anbernic RG CubeXX | 支持 |
+| `rgsp` | Anbernic RG SP | 支持 |
 
-For adb, connect a data-capable USB-C cable before powering on. If adb stops
-working after unplugging it, restart with the cable connected.
+## 文档索引 / Documentation
 
-For USB storage, hold **MENU** while connecting the cable. If the handheld
-doesn't start automatically, hold Power for 3–4 seconds. Release Power when it
-starts, but keep holding MENU until you see **"USB STORAGE: EJECT BEFORE
-RESTART"**.
+- [BaseOS-MultiFrontend 使用与特性文档（推荐阅读）](docs/BASEOS-MULTIFRONTEND-GUIDE.md)
+- [多前端详细路径映射与配置说明](docs/RG34XX-MULTI-FRONTEND-USER-GUIDE.md)
+- [多前端兼容性与测试说明](docs/RG34XX-MULTI-FRONTEND-TEST.md)
+- [启动链与分区说明](docs/00-boot-chain-and-partitions.md)
+- [根文件系统与初始化](docs/01-rootfs-and-init.md)
+- [镜像构建与刷写](docs/02-image-build-and-flash.md)
+- [电源、音频与网络](docs/05-runtime-power-network.md)
+- [分区布局与 A/B 升级机制](docs/07-partition-layout-and-updates.md)
+- [USB ADB 与 OTG](docs/08-usb-adb-and-otg.md)
+- [Mesa PanVK Vulkan 支持](docs/13-vulkan.md)
+- [贡献与本地构建指南（CONTRIBUTING）](CONTRIBUTING.md)
 
-Eject the drive on your computer before restarting the handheld. Restart
-without holding MENU to return to normal.
+## 致谢 / Credits
 
-## Supported devices
-
-- Anbernic RG28XX
-- Anbernic RG34XX
-- Anbernic RG34XX SP
-- Anbernic RG35XX Plus and RG35XX 2024
-- Anbernic RG35XX H
-- Anbernic RG35XX Pro
-- Anbernic RG35XX SP
-- Anbernic RG40XX H
-- Anbernic RG40XX V
-- Anbernic RG CubeXX
-- Anbernic RG SP
-
-## How it works
-
-BaseOS uses Anbernic's bootloader, kernel and hardware drivers for H700
-handhelds, with a minimal BusyBox-based system in place of the stock Ubuntu
-userland. From version 1.3.0, BaseOS stores the kernel in compressed form to
-reduce loading work. The kernel itself is unchanged.
-
-Build instructions and technical documentation are in
-[CONTRIBUTING.md](CONTRIBUTING.md).
+本项目基于 [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS) 构建，保留并适配了原厂 H700 启动链、内核、硬件驱动与社区前端生态（[NextUI](https://nextui.loveretro.games)、[Slot](https://slot-cfw.fyi)、[LUCKLUCK-SLOT](https://github.com/RetroGame66/LUCKLUCK-SLOT)、[spruceOS](https://spruceui.github.io)）。
