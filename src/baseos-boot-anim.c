@@ -24,6 +24,11 @@
 
 #define LOCK_PATH       "/run/boot-anim.running"
 #define VIDEO_DONE_PATH "/run/boot-anim.video-done"
+#define WORK_LED_PATH   "/sys/class/power_supply/axp2202-battery/work_led"
+#define DISP_LCD_SET_BRIGHTNESS 0x102
+#define DISP_LCD_GET_BRIGHTNESS 0x103
+#define WAKE_DEFAULT_BRIGHTNESS 180u
+#define WAKE_PREROLL_MS         50
 static char g_conf_path[512]  = "/mnt/sdcard/linkSlot/Config/boot_intro.conf";
 static char g_state_path[512] = "/mnt/sdcard/linkSlot/Config/slot.state";
 static char g_anim_path[512]  = "/mnt/sdcard/linkSlot/Metadata/gba_boot.anim";
@@ -52,6 +57,41 @@ static void resolve_paths(const char *override_dir) {
 #define MAX_WAV_BYTES   (8u * 1024u * 1024u)
 #define MAX_RUN_MS      7000
 #define MAX_MASK_BYTES  (8u * 1024u * 1024u)
+
+static int g_woke_display = 0;
+
+static void wake_display_and_led(int preroll_ms) {
+	if (g_woke_display)
+		return;
+	g_woke_display = 1;
+
+	/* Turn on power LED and backlight together so they appear synchronized. */
+	int lfd = open(WORK_LED_PATH, O_WRONLY | O_CLOEXEC);
+	if (lfd >= 0) {
+		(void)write(lfd, "1\n", 2);
+		close(lfd);
+	}
+
+	int dfd = open("/dev/disp", O_RDWR | O_CLOEXEC);
+	int woke_bl = 0;
+	if (dfd >= 0) {
+		unsigned long args[4] = { 0, 0, 0, 0 };
+		int cur = ioctl(dfd, DISP_LCD_GET_BRIGHTNESS, args);
+		if (cur <= 0) {
+			args[1] = WAKE_DEFAULT_BRIGHTNESS;
+			if (ioctl(dfd, DISP_LCD_SET_BRIGHTNESS, args) == 0)
+				woke_bl = 1;
+		}
+		close(dfd);
+	}
+
+	/* Allow ~3 frames (50 ms) for backlight boost/LCD warm-up before frame 0
+	 * starts moving so the opening frames are not lost in darkness. */
+	if (woke_bl && preroll_ms > 0) {
+		struct timespec ts = { 0, (long)preroll_ms * 1000000L };
+		nanosleep(&ts, NULL);
+	}
+}
 
 static volatile sig_atomic_t g_stop = 0;
 
@@ -702,6 +742,10 @@ static void blit_frame(
 }
 
 int main(int argc, char **argv) {
+	if (argc > 1 && strcmp(argv[1], "--wake-only") == 0) {
+		wake_display_and_led(0);
+		return 0;
+	}
 	signal(SIGTERM, on_signal);
 	unlink(VIDEO_DONE_PATH);
 	resolve_paths(argc > 1 ? argv[1] : NULL);
@@ -895,6 +939,7 @@ int main(int argc, char **argv) {
 		paint_mask_background(fb + page_bytes, &v, &f, rot, lw, lh, mask_pixels);
 	}
 	ioctl(fd, FBIOBLANK, FB_BLANK_UNBLANK);
+	wake_display_and_led(WAKE_PREROLL_MS);
 
 	int back_page = double_buf ? 1 : 0;
 	int64_t t0 = monotonic_ns();
@@ -980,6 +1025,7 @@ int main(int argc, char **argv) {
 	}
 
 cleanup:
+	wake_display_and_led(0);
 	if (aplay_pid > 0) {
 		kill(aplay_pid, SIGTERM);
 		waitpid(aplay_pid, NULL, 0);

@@ -19,7 +19,9 @@
 
 #define DRIVER_SUBPATH  "/bus/i2c/drivers/axp20x-i2c"
 #define EXPECT_ADDR     0x34
-#define REG             0x27   /* the only register this program will ever touch */
+#define REG             0x27   /* poweroff / restart control */
+#define REG_ONLEVEL     0x26   /* IRQLEVEL[5:4] / OFFLEVEL[3:2] / ONLEVEL[1:0] */
+#define ONLEVEL_MASK    0x03
 
 #define SOFT_PWROFF   (1 << 0)
 #define RESTART       (1 << 1)   /* masked off every write — never set this */
@@ -87,9 +89,8 @@ static int part_is_known(const char *part)
 
 /* One adapter-locked transfer: a kernel regmap access must not change the
  * register pointer between selecting REG and reading its value. */
-static int rd(int fd, unsigned char *out)
+static int rd_reg(int fd, unsigned char reg, unsigned char *out)
 {
-	unsigned char reg = REG;
 	struct i2c_msg msgs[] = {
 		{ .addr = EXPECT_ADDR, .len = 1, .buf = &reg },
 		{ .addr = EXPECT_ADDR, .flags = I2C_M_RD, .len = 1, .buf = out },
@@ -102,6 +103,11 @@ static int rd(int fd, unsigned char *out)
 	if (n >= 0)
 		errno = EIO;
 	return -1;
+}
+
+static int rd(int fd, unsigned char *out)
+{
+	return rd_reg(fd, REG, out);
 }
 
 /* Appended on the restart path only: the one line that says whether the PMIC
@@ -228,7 +234,7 @@ int main(int argc, char **argv)
 	const char *sysroot;
 	char bus_path[512], whence[128], part[64];
 	unsigned bus = 0, addr = 0;
-	int fd, i, arm = 0, restart = 0;
+	int fd, i, arm = 0, restart = 0, onlevel_bits = -1, onlevel_ms = 0;
 	unsigned long funcs;
 	unsigned char cur, val;
 
@@ -237,13 +243,23 @@ int main(int argc, char **argv)
 			arm = 1;
 		else if (!strcmp(argv[i], "--restart"))
 			restart = 1;
-		else {
-			fprintf(stderr, "usage: axp-off [--now | --restart]\n");
+		else if (!strcmp(argv[i], "--set-onlevel") && i + 1 < argc) {
+			const char *ms = argv[++i];
+			if (!strcmp(ms, "128")) { onlevel_bits = 0; onlevel_ms = 128; }
+			else if (!strcmp(ms, "512")) { onlevel_bits = 1; onlevel_ms = 512; }
+			else if (!strcmp(ms, "1000")) { onlevel_bits = 2; onlevel_ms = 1000; }
+			else if (!strcmp(ms, "2000")) { onlevel_bits = 3; onlevel_ms = 2000; }
+			else {
+				fprintf(stderr, "usage: axp-off [--now | --restart | --set-onlevel <128|512|1000|2000>]\n");
+				return 2;
+			}
+		} else {
+			fprintf(stderr, "usage: axp-off [--now | --restart | --set-onlevel <128|512|1000|2000>]\n");
 			return 2;
 		}
 	}
-	if (arm && restart) {
-		fprintf(stderr, "usage: axp-off [--now | --restart]\n");
+	if ((arm + restart + (onlevel_bits >= 0)) > 1) {
+		fprintf(stderr, "usage: axp-off [--now | --restart | --set-onlevel <128|512|1000|2000>]\n");
 		return 2;
 	}
 
@@ -285,6 +301,27 @@ int main(int argc, char **argv)
 		fprintf(stderr, "axp-off: I2C_SLAVE_FORCE 0x%02x: %s\n", addr, strerror(errno));
 		return 1;
 	}
+	if (onlevel_bits >= 0) {
+		unsigned char reg26 = 0, verify = 0;
+		if (rd_reg(fd, REG_ONLEVEL, &reg26)) {
+			fprintf(stderr, "axp-off: read REG26H: %s\n", strerror(errno));
+			return 1;
+		}
+		val = (unsigned char)((reg26 & ~ONLEVEL_MASK) | (onlevel_bits & ONLEVEL_MASK));
+		if (val != reg26) {
+			if (write(fd, (unsigned char[]){ REG_ONLEVEL, val }, 2) != 2) {
+				fprintf(stderr, "axp-off: write REG26H: %s\n", strerror(errno));
+				return 1;
+			}
+			if (rd_reg(fd, REG_ONLEVEL, &verify) || verify != val) {
+				fprintf(stderr, "axp-off: verify REG26H failed (got 0x%02x, want 0x%02x)\n", verify, val);
+				return 1;
+			}
+		}
+		printf("axp-off: REG26H 0x%02x -> 0x%02x (onlevel=%dms)\n", reg26, val, onlevel_ms);
+		return 0;
+	}
+
 	if (rd(fd, &cur)) {
 		fprintf(stderr, "axp-off: read REG27H: %s\n", strerror(errno));
 		return 1;

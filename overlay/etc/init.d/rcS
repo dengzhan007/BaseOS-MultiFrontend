@@ -10,6 +10,9 @@
 # and already fully stop their USB host controllers during `mem` suspend.
 os_sleep=/sys/class/power_supply/axp2202-battery/os_sleep
 [ -w "$os_sleep" ] && printf '16' > "$os_sleep"
+# Hold green power LED off until boot-anim (or --wake-only fallback) lights LED + backlight together.
+work_led=/sys/class/power_supply/axp2202-battery/work_led
+[ -w "$work_led" ] && printf '0\n' > "$work_led" 2>/dev/null || :
 grep -q ' /dev devtmpfs ' /proc/mounts || /bin/mount -t devtmpfs dev /dev
 echo 'baseos: rcS start' > /dev/kmsg 2>/dev/null || :
 # The kernel clock counts from zero until the RTC sets it, and the input devices
@@ -486,6 +489,10 @@ fi
 if [ -n "$BOOT_ANIM_DIR" ]; then
 	: > /run/boot-anim.running
 	/usr/sbin/baseos-boot-anim "$BOOT_ANIM_DIR" </dev/null >/run/boot-anim.log 2>&1 &
+elif [ -x /usr/sbin/baseos-boot-anim ]; then
+	# No boot animation on this boot (e.g., disabled, Control Center, or USB storage):
+	# wake backlight and power LED immediately so the panel never stays dark.
+	/usr/sbin/baseos-boot-anim --wake-only >/dev/null 2>&1 || :
 fi
 
 # Optional TF1 startup sound. The audio repair must finish before playback;

@@ -71,7 +71,12 @@ static __attribute__((noinline)) int apply(const struct display_operation *opera
                 if (!--remaining || native_ticks() - start >= (uint64_t)op->timeout_us * 24u) return -1;
             }
         } else if (op->kind == DISPLAY_UPDATE) {
-            update(op->address, op->clear_mask, op->set_bits);
+            uint32_t bits = op->set_bits;
+            /* Defer backlight illumination until userspace boot-anim / rcS wakes it:
+             * keep PWM0 pinmux/clock/period intact, holding active duty at 0. */
+            if (op->address == 0x0300a064u && op->clear_mask == 0xffffu)
+                bits = 0;
+            update(op->address, op->clear_mask, bits);
         } else if (op->kind == DISPLAY_WRITE || op->kind == DISPLAY_FRAMEBUFFER) {
             barrier(NULL);
             write32(NULL, op->address, op->set_bits +

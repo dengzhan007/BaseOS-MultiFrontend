@@ -17,7 +17,7 @@
  */
 #define DISP_LCD_SET_BRIGHTNESS 0x102
 #define DISP_LCD_GET_BRIGHTNESS 0x103
-#define POWER_HOLD_MS 1000
+#define POWER_HOLD_MS 512
 
 static int set_brightness(int fd, unsigned brightness)
 {
