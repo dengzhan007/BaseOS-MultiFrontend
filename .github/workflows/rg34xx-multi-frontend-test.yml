@@ -74,6 +74,10 @@ jobs:
           sh ./tests/test-usb-gadget-adb.sh
           sh ./tests/test-usb-storage-mode.sh
           sh ./tests/test-update-apply.sh
+          python3 ./tests/test-licenses.py
+          python3 ./tests/test-rumble-pwm.py
+          python3 ./tests/test-usb-audio-modules.py
+          sh ./tests/test-panel-refresh.sh
 
       - name: Restore prepared RG34XX inputs
         run: sh ./fetch-prepared.sh rg34xx
@@ -99,16 +103,12 @@ jobs:
           path: work/tools
           # Deliberately independent of src/*.c: editing the UI or any other
           # in-repo C source must not throw away the pinned third-party
-          # downloads (dropbear, curl, e2fsprogs, OpenSSH, adbd, avahi). Those
+          # downloads (dropbear, curl, e2fsprogs, OpenSSH, ewdb, bash, avahi). Those
           # need the network and take most of an hour; the step below drops
           # only the binaries compiled from src/ and rebuilds those.
-          key: h700-tools-v2-${{ runner.os }}-${{ hashFiles('build-tools.sh', 'tools/tools-stamp.sh', 'tools/docker-platform.sh', 'src/adbd-patches/*', 'tools/*.c', 'tools/*.h') }}
-          # A prefix match still brings the third-party downloads back, which is
-          # all the incremental path needs. Without it the first run after this
-          # key change would rebuild everything over the network again.
+          key: h700-tools-v3-${{ runner.os }}-${{ hashFiles('build-tools.sh', 'tools/tools-stamp.sh', 'tools/docker-platform.sh', 'tools/*.c', 'tools/*.h') }}
           restore-keys: |
-            h700-tools-v2-
-            h700-tools-v1-
+            h700-tools-v3-
 
       - name: Build or reuse static H700 tools and framebuffer selector
         env:
@@ -118,7 +118,7 @@ jobs:
           expected_stamp="$(sh tools/tools-stamp.sh)"
           valid=1
           stale=0
-          if [ ! -x work/tools/busybox ] || [ ! -s work/tools/.stamp ]; then
+          if [ ! -x work/tools/busybox ] || [ ! -s work/tools/.stamp ] || [ ! -d work/tools/licenses ]; then
             # Nothing usable was restored, not even through restore-keys.
             valid=0
           elif [ "$(cat work/tools/.stamp)" != "$expected_stamp" ]; then
@@ -130,14 +130,15 @@ jobs:
             rm -f work/tools/fbsplash work/tools/baseos-control-center \
                   work/tools/gptgrow work/tools/gptslot work/tools/axp-off \
                   work/tools/charger-wait work/tools/boot-clock \
-                  work/tools/native-health work/tools/baseos-regs work/tools/baseos-boot-anim work/tools/baseos-led
+                  work/tools/native-health work/tools/baseos-regs work/tools/baseos-boot-anim work/tools/baseos-led \
+                  work/tools/baseos-udevd work/tools/baseos-refresh-calibrate
             # The dropped binaries must not be reported as a validated cache.
             valid=0
             stale=1
           else
-            for tool in busybox dropbearmulti curl fbsplash baseos-control-center \
+            for tool in busybox bash dropbearmulti curl fbsplash baseos-control-center \
               gptgrow gptslot charger-wait boot-clock native-health baseos-regs baseos-boot-anim baseos-led \
-              axp-off e2fsck sftp-server adbd avahi-daemon; do
+              baseos-udevd baseos-refresh-calibrate axp-off e2fsck sftp-server ewdbd avahi-daemon; do
               if [ ! -x "work/tools/$tool" ]; then
                 echo "cached tool missing: $tool"
                 valid=0
@@ -172,7 +173,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: work/tools
-          key: h700-tools-v2-${{ runner.os }}-${{ hashFiles('build-tools.sh', 'tools/tools-stamp.sh', 'tools/docker-platform.sh', 'src/adbd-patches/*', 'tools/*.c', 'tools/*.h') }}
+          key: h700-tools-v3-${{ runner.os }}-${{ hashFiles('build-tools.sh', 'tools/tools-stamp.sh', 'tools/docker-platform.sh', 'tools/*.c', 'tools/*.h') }}
 
       - name: Build or reuse RG34XX audio modules
         run: sh ./build-audio-module.sh rg34xx
