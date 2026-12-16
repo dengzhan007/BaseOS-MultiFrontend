@@ -77,6 +77,10 @@ jobs:
           sh ./tests/test-usb-gadget-adb.sh
           sh ./tests/test-usb-storage-mode.sh
           sh ./tests/test-update-apply.sh
+          python3 ./tests/test-licenses.py
+          python3 ./tests/test-rumble-pwm.py
+          python3 ./tests/test-usb-audio-modules.py
+          sh ./tests/test-panel-refresh.sh
 
       - name: Restore H700 static tools cache
         id: tools-cache
@@ -376,99 +380,93 @@ jobs:
 
           ## 中文说明
 
-          基于上游 [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS)（同步上游 `1.6.0` 启动优化与 Mesa PanVK Vulkan 驱动）构建的**全 11 款 H700 机型多前端发行版** `v${version}`。
+          基于上游 [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS)（完整同步上游 `v1.6.0` 正式版及 `#53` 热修）构建的**全 11 款 H700 机型多前端发行版** `v${version}`。
 
           ### 支持机型（全 11 款）
           `rg28xx` · `rg34xx` · `rg34xxsp` · `rg35xxplus` · `rg35xxh` · `rg35xxpro` · `rg35xxsp` · `rg40xxh` · `rg40xxv` · `rgcubexx` · `rgsp`
 
           > 每款机型均提供**完整刷机镜像（`.img.zip`）**与 **A/B 系统升级包（`.bosupd`，均内置最新编译的 native loader 校验信息）**。
 
-          ### 自 v1.6.0.1 以来的更新内容
-          * **新增独立三灯控制命令行工具（`/usr/sbin/baseos-led`）**：
-            * 面向前端作者与系统脚本开放电源绿灯（`work`）、低电量红灯（`lowpwr`）与 AXP2202 橙色充电灯（`chg`）三路独立控制接口，支持三灯任意组合常亮、熄灭、闪烁、呼吸或交回自动管理，完整调用方式见 [使用文档](https://github.com/dengzhan007/BaseOS-MultiFrontend/blob/main/docs/BASEOS-MULTIFRONTEND-GUIDE.md#6-led-指示灯控制接口baseos-led)。
-            * `work` / `lowpwr` 动态读取设备树引脚并切换 Allwinner PIO `CFG`，支持 `on` / `off` / `blink-slow` / `blink-fast` / `breathe` / `auto` / `status`；其中呼吸（125 Hz 余弦 Gamma 2.2 软件 PWM，默认 `2400 ms`，可自定义 `300–20000 ms`）与闪烁（可自定义 `100–20000 ms`）通过独立后台守护进程与文件锁安全并发，切换命令时自动清理旧进程，且不被内核 10 秒电量轮询覆盖。
-            * `chg` 直接读写 AXP2202 I2C `REG 0x70` 硬件寄存器，支持 `on` / `off` / `blink-slow`（1 Hz）/ `blink-fast`（4 Hz）/ `breathe`（硬件呼吸灯）/ `auto` / `status`。
-          * **早期背光压黑与开机动画/升级亮屏同步**：
-            * 原生 loader（`early-display.c`）保持 PWM0 完整初始化同时将占空比置 0，并在移交内核前（`loader.c`）将设备树 `lcd_backlight` 原地归零，防止内核 `disp2` `smooth display` 提前拉亮背光造成黑屏漏光或闪烁。
-            * 由 `baseos-boot-anim` 在第 0 帧渲染前 50 ms 以默认亮度（`50`）统一唤醒背光；同时在 `.bosupd` A/B 升级（`baseos-update apply`）、USB 大容量存储、控制中心及无开机动画路径通过 `baseos-boot-anim --wake-only` 提前亮屏，确保各分支画面可见。
-          * **充电模式开机长按时间缩短**：
-            * `charger-wait` 长按电源键退出充电模式开机的时间从 `1000 ms` 缩短至 `512 ms`，与冷开机按键手感保持一致；`axp-off` 新增 `--set-onlevel` 辅助参数。
-          * **修复 A/B 升级后 native loader 静默跳过迁移的问题（`frontend-session`）**：
-            * 首帧前执行 `baseos-boot-migrate` 时先将 `/data` 重新挂载为 `rw`，修复因 `/data` 只读导致 `.bosupd` 升级后新版 native loader 无法落地的问题。
-          * **全机型发布构建修复与文档更新**：
-            * 全机型发布工作流统一为全部 11 款机型动态编译最新 native loader（不再复用仓库内旧预编译产物）；更新 `README.md` 与 `docs/BASEOS-MULTIFRONTEND-GUIDE.md`（新增 `baseos-led` 前端调用文档与完整更新日志）。
+          ### 自 v1.6.0.2 以来的更新内容
+          * **完整同步上游 `pvaibhav/BaseOS` v1.6.0 正式版与 `#53` 热修**：
+            * **每机 DRAM DQ 位延迟训练与 SID 绑定缓存（#48）**：修复部分 LPDDR4 机型偶发内存时序异常；新版原生引导首次启动完成训练后，结果按芯片 Silicon ID 绑定缓存于第 16 扇区，后续冷启动速度与 `v1.6.0.2` 持平（RG34XX 实测 `~2.95 s` 到菜单，零劣化）。
+            * **全 11 款机型 USB 音频驱动（#25）**：统一内置 `snd_usb_audio` 模块（延后加载，不阻塞首帧），OTG 端口直接支持 USB 音频适配器。
+            * **软件 PWM 震动驱动（`h700_rumble_pwm`，#43）**：通过 `ANBERNIC-keys` `EV_FF` 提供平滑震动强度调节。
+            * **实验性在线屏幕刷新率控制**：内置 `h700_panel_refresh` 内核模块、`/usr/sbin/baseos-refresh` CLI 与交互式校准器 `baseos-refresh-calibrate`（支持安全范围实时切换与超时自动回退）。
+            * **`ewdb` 调试桥与独立 USB 存储模式（#49）**：以纯 Go 静态 `ewdbd` 替代旧版 `adbd`，并将 USB 大容量存储切换为独立单功能模式（保留 `nofua=0`）。
+            * **无黑屏直通重启与加固关机**：引入 `power-quiesce.sh` 与直通 `reboot -f`，避免 USB 连接或异常状态下的黑屏卡死；同步上游 `axp-off` 断电时序并完整保留自研 `--set-onlevel`（512 ms 充电模式长按开机）。
+            * **PortMaster 基础系统契约**：内置静态 GNU Bash 5.2、轻量 `baseos-udevd`（约 24 KB 内存占用）、`/data/cache` 可写缓存目录与 24 MiB 空间自动清理（整合进首帧后 `/data` 读写重挂载流程，避免冷启动卡顿），以及 `libmali.so.1`、`lib32` 符号链接。
+            * **只读根分区 `/mnt/boot` 修复（#53）与开源协议文件**：预建 `/mnt/boot` 挂载点，并随镜像打包 `LICENSE` 与 `/usr/share/licenses/baseos/THIRD-PARTY-LICENSES.md`。
+          * **构建稳定性加固**：
+            * 静态工具链下载新增 5 次自动重试与 `e2fsprogs` 备用镜像回退，提升 CI 构建稳定性。
 
           ### 完整核心特性回顾
 
-          #### 1. 同步上游 v1.6.0 核心改进
-          * **H700 冷启动加速（Tiers 1–3）**：合并上游原生 SPL/Loader 引导优化与内核快速解压。
+          #### 1. 上游 v1.6.0 核心能力
+          * **H700 冷启动加速（Tiers 1–3）与 SID 缓存 DRAM 训练**：原生 SPL/Loader 极速引导与内核快速解压。
           * **Mesa PanVK Vulkan 驱动**：内置面向 H700 kbase 驱动的 fbdev PanVK Vulkan 支持。
+          * **USB 音频 / 软件 PWM 震动 / 在线刷新率 / `ewdb` / PortMaster 系统契约**。
 
           #### 2. 多前端架构与路径调度（BaseOS-MultiFrontend 专属）
           * **统一多前端管理与兼容层（`baseos-frontend-manager` / `baseos-frontend-paths` / `baseos-frontend-compat` / `frontend-session`）**：
             * 支持在 TF 卡上共存多个前端及多套独立配置 Profile，共享 `Games/`、`Saves/`、`Bios/` 与核心库，同时隔离各配置私有数据。
             * 路径清理采用 **LIFO 逆序卸载** 并支持局部残留容错，避免第三方前端退出残留句柄导致切回诊断页死循环。
 
-          #### 3. 全机型控制中心与系统诊断（`baseos-control-center`）
-          * 内置中/英双语前端选择器、配置/前端管理、系统诊断页、全按键/摇杆测试页与一键重启进入 USB 大容量存储模式。
-          * 动态读取 `/etc/baseos-release` 显示真实机型名，完整适配 `rg28xx`（90° CCW）竖屏旋转绘制。
-          * 开机按住 `L1` 或 `R1`（任选其一）进入前端选择器；按住 `MENU` 进入 USB 大容量存储模式。
-
-          #### 4. 60fps GBA BIOS 开机动画播放器（`baseos-boot-anim`）
-          * 原生 framebuffer RLE RGB565 开机动画与 48 kHz 立体声 ALSA 音频播放器，支持预计算 LUT 液晶滤镜（LCD3x / 像素网格 / 扫描线）、L1 行级缓冲与去重、遮罩行级快路径以及 `/run/boot-anim.video-done` 视音分离无缝交接。
+          #### 3. 全机型控制中心、LED 控制与开机动画（BaseOS-MultiFrontend 专属）
+          * **全机型控制中心（`baseos-control-center`）**：中/英双语前端选择器、配置/前端管理、系统诊断页、全按键/摇杆测试页与一键重启进入 USB 大容量存储模式；开机按住 `L1` 或 `R1` 进入前端选择器，按住 `MENU` 进入 USB 存储模式。
+          * **独立三灯控制工具（`/usr/sbin/baseos-led`）**：支持独立或并发控制电源绿灯（`work`）、低电量红灯（`lowpwr`）与 AXP2202 橙色充电灯（`chg`），包含软件/硬件呼吸与闪烁模式。
+          * **60fps GBA BIOS 开机动画（`baseos-boot-anim`）与早期背光压黑**：预计算 LUT 液晶滤镜与 48 kHz 立体声音频，配合 `512 ms` 充电模式长按开机与无闪烁亮屏同步。
 
           ### 刷机与升级说明
           * **首次刷机**：下载对应机型的 `BaseOS-MultiFrontend-<机型>-${version}.img.zip`，解压后写入 TF1。
           * **已有 BaseOS A/B 卡升级**：下载对应机型的 `BaseOS-MultiFrontend-<机型>-${version}.bosupd` 放到活动数据卡根目录，开机即可自动完成 A/B 槽位升级并保留游戏、存档与前端配置。
+          * **升级后首次启动提示**：升级后第 1 次启动会自动刷入新版 native loader，第 2 次启动会执行一次单机 DRAM 训练并写入缓存，第 3 次起即恢复满速冷启动（~3 秒到菜单）。
 
           ---
 
           ## English Release Notes
 
-          All-models H700 multi-frontend build `v${version}` based on upstream [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS) (including upstream `1.6.0` boot-speed optimizations and Mesa PanVK Vulkan driver).
+          All-models H700 multi-frontend release `v${version}` based on upstream [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS) (fully synced with upstream `v1.6.0` official release and `#53` hotfix).
 
           ### Supported Models (All 11 H700 Handhelds)
           `rg28xx` · `rg34xx` · `rg34xxsp` · `rg35xxplus` · `rg35xxh` · `rg35xxpro` · `rg35xxsp` · `rg40xxh` · `rg40xxv` · `rgcubexx` · `rgsp`
 
           > Each model includes both a **full flashable image (`.img.zip`)** and an **A/B system upgrade package (`.bosupd`, carrying freshly built native loader boot files)**.
 
-          ### What's New Since v1.6.0.1
-          * **Independent 3-LED Control CLI (`/usr/sbin/baseos-led`)**:
-            * Exposes independent userspace control for the green power LED (`work`), red low-battery LED (`lowpwr`), and orange AXP2202 charging LED (`chg`) for frontend authors and system scripts; all three LEDs can run independently or simultaneously. See the [usage guide](https://github.com/dengzhan007/BaseOS-MultiFrontend/blob/main/docs/BASEOS-MULTIFRONTEND-GUIDE.md) for full CLI reference.
-            * `work` and `lowpwr` resolve their SoC GPIO bank/pin dynamically from the device tree and support `on`, `off`, `blink-slow`, `blink-fast`, `breathe`, `auto`, and `status`. Software `breathe` (125 Hz gamma-2.2 raised-cosine PWM, default `2400 ms`, customizable `300–20000 ms`) and `blink` (customizable `100–20000 ms`) run in per-LED background daemons synchronized with a PIO lock file and auto-cleaned on mode change, without kernel 10-second polling bounce.
-            * `chg` writes AXP2202 I2C `REG 0x70` directly, supporting hardware `on`, `off`, `blink-slow` (1 Hz), `blink-fast` (4 Hz), `breathe`, `auto`, and `status`.
-          * **Early Backlight Deferral & Synchronized Wake**:
-            * The native loader (`early-display.c`) keeps PWM0 initialized at 0% duty and patches device-tree `lcd_backlight` to `0` in-place (`loader.c`) so Linux `disp2` smooth display stays dark during kernel boot without early backlight glow.
-            * `baseos-boot-anim` wakes the backlight at default brightness (`50`) 50 ms before frame 0; `.bosupd` A/B updates (`baseos-update apply`), USB storage mode, the control center, and no-animation boot paths wake the backlight explicitly via `baseos-boot-anim --wake-only`.
-          * **Shorter Power-On Hold from Charger Mode**:
-            * Reduced `charger-wait` power-button hold duration from `1000 ms` to `512 ms` to match cold power-on feel; added `--set-onlevel` helper option to `axp-off`.
-          * **Fixed Native Loader Migration After A/B Upgrades (`frontend-session`)**:
-            * Remounts `/data` read-write before invoking `baseos-boot-migrate`, fixing silent skips of updated native boot loaders when `/data` was still mounted read-only.
-          * **All-Models Release Build & Documentation**:
-            * Updated the all-models release workflow to build fresh native loaders for all 11 targets (never reusing stale prebuilt in-repo artifacts); updated `README.md` and `docs/BASEOS-MULTIFRONTEND-GUIDE.md` with `baseos-led` CLI docs and changelog.
+          ### What's New Since v1.6.0.2
+          * **Full Sync with Upstream `pvaibhav/BaseOS` v1.6.0 + `#53` Hotfix**:
+            * **Per-Unit DRAM DQ Bit-Delay Training with SID-Bound Cache (#48)**: Fixes occasional LPDDR4 timing instability; the new native SPL runs full training once on first boot and caches the SID-bound result in sector 16 so subsequent boots match `v1.6.0.2` speed (~2.95 s to menu on RG34XX, zero regression).
+            * **USB Audio Modules for All 11 Models (#25)**: Ships `snd_usb_audio` (loaded lazily past first frame) for USB audio adapters over OTG.
+            * **Software PWM Rumble Driver (`h700_rumble_pwm`, #43)**: Smooth force-feedback intensity scaling via `ANBERNIC-keys` `EV_FF`.
+            * **Experimental Live Panel Refresh Control**: Adds `h700_panel_refresh`, `/usr/sbin/baseos-refresh`, and interactive `baseos-refresh-calibrate` with safe limits and automatic revert protection.
+            * **`ewdb` Debug Bridge & Single-Function USB Storage (#49)**: Replaces legacy `adbd` with static Go `ewdbd` and switches USB Mass Storage to single-function mode (preserving `nofua=0`).
+            * **Limbo-Free Reboot & Hardened Poweroff**: Adopts `power-quiesce.sh` and direct `reboot -f` to avoid USB-connected reboot hangs, plus hardened `axp-off` poweroff while keeping MultiFrontend's `--set-onlevel` (512 ms charger-mode power-on).
+            * **PortMaster OS Contract**: Bundles static GNU Bash 5.2, lightweight `baseos-udevd` (~24 KB RSS), writable `/data/cache` with 24 MiB headroom cleanup (integrated into post-first-frame `/data` rw remount to preserve cold-boot speed), and `libmali.so.1` / `lib32` symlinks.
+            * **Read-Only Root `/mnt/boot` Fix (#53) & License Notices**: Pre-creates `/mnt/boot` and bundles `LICENSE` and `/usr/share/licenses/baseos/THIRD-PARTY-LICENSES.md`.
+          * **CI Build Resilience**:
+            * Added 5-attempt download retries and fallback mirror support for `e2fsprogs` in `build-tools.sh`.
 
           ### Core Feature Highlights
 
-          #### 1. Upstream v1.6.0 Sync
-          * **H700 Boot Speed Optimizations (Tiers 1–3)**: Native SPL/loader improvements and fast kernel decompression.
+          #### 1. Upstream v1.6.0 Foundation
+          * **H700 Boot Speed Optimizations (Tiers 1–3) & SID-Cached DRAM Training**: Native SPL/loader fast boot and kernel decompression.
           * **Mesa PanVK Vulkan Driver**: Built-in fbdev PanVK Vulkan support on the stock H700 kbase driver.
+          * **USB Audio, Software PWM Rumble, Live Panel Refresh, `ewdb`, and PortMaster OS Contract**.
 
           #### 2. Multi-Frontend Architecture & Path Management (BaseOS-MultiFrontend)
           * **Unified Frontend Manager & Compatibility Layer (`baseos-frontend-manager` / `baseos-frontend-paths` / `baseos-frontend-compat` / `frontend-session`)**:
             * Run multiple frontends and per-profile configurations side by side while sharing `Games/`, `Saves/`, `Bios/`, and cores with isolated private userdata.
             * **LIFO unmount ordering** with partial-cleanup recovery prevents diagnostics-screen loops from lingering third-party frontend handles.
 
-          #### 3. All-Models Control Center & Diagnostics (`baseos-control-center`)
-          * Bilingual (Chinese / English) frontend selector, profile/package manager, system diagnostics, full gamepad/stick button tester, and one-click reboot into USB Mass Storage mode.
-          * Dynamically reads `BASEOS_MODEL` from `/etc/baseos-release` and supports `BASEOS_PANEL_ROTATION_CCW` rotation for `rg28xx`.
-          * Boot hotkeys: hold `L1` or `R1` (either one) at power-on for the frontend selector; hold `MENU` for USB Mass Storage mode.
-
-          #### 4. 60fps GBA BIOS Boot Animation Player (`baseos-boot-anim`)
-          * Native framebuffer RLE RGB565 boot animation and 48 kHz stereo ALSA audio player with precomputed LUT LCD shaders (LCD3x / Grid / Scanlines), L1 row staging/deduplication, per-row mask fast path, and `/run/boot-anim.video-done` audio/video split handoff.
+          #### 3. All-Models Control Center, LED CLI & Boot Animation (BaseOS-MultiFrontend)
+          * **Control Center (`baseos-control-center`)**: Bilingual (Chinese / English) frontend selector, profile/package manager, system diagnostics, full gamepad/stick tester, and one-click reboot into USB Mass Storage mode (hold `L1`/`R1` for selector, `MENU` for USB storage).
+          * **Independent 3-LED Control CLI (`/usr/sbin/baseos-led`)**: Independent or concurrent control of green (`work`), red (`lowpwr`), and AXP2202 orange (`chg`) LEDs with software/hardware blink and breathe modes.
+          * **60fps GBA BIOS Boot Animation (`baseos-boot-anim`) & Early Backlight Deferral**: Precomputed LUT LCD shaders, 48 kHz stereo ALSA audio, 512 ms charger-mode power-on, and flicker-free backlight wake.
 
           ### Flashing & Upgrading
           * **Fresh install**: Download `BaseOS-MultiFrontend-<model>-${version}.img.zip`, extract, and flash to TF1.
           * **A/B upgrade on an existing BaseOS card**: Copy `BaseOS-MultiFrontend-<model>-${version}.bosupd` to the root of your active data card and power on; BaseOS updates the inactive slot automatically while preserving games, saves, and frontend configs.
+          * **Post-upgrade boot note**: Boot 1 installs the updated native loader, boot 2 runs one-time per-unit DRAM training and caches the result, and from boot 3 onward cold boot returns to full speed (~3 s to menu).
           EOF
           sed "s/\${version}/${version}/g" RELEASE_NOTES.md.in > RELEASE_NOTES.md
           ls -lh release-assets/
