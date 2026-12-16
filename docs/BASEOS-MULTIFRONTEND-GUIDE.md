@@ -1,6 +1,6 @@
 # BaseOS-MultiFrontend 使用与特性文档
 
-> **当前版本：** `v1.6.0.2`（基于上游 [BaseOS](https://github.com/pvaibhav/BaseOS) v1.6.0-pre 增强）
+> **当前版本：** `v1.6.0.3`（基于上游 [BaseOS](https://github.com/pvaibhav/BaseOS) v1.6.0 增强）
 > **支持机型：** 全 11 款 Anbernic H700 掌机（`rg28xx`、`rg34xx`、`rg34xxsp`、`rg35xxplus`、`rg35xxh`、`rg35xxpro`、`rg35xxsp`、`rg40xxh`、`rg40xxv`、`rgcubexx`、`rgsp`）
 > **发行版下载：** [BaseOS-MultiFrontend Releases](https://github.com/dengzhan007/BaseOS-MultiFrontend/releases/latest)
 
@@ -16,8 +16,8 @@ BaseOS-MultiFrontend 保留了上游 BaseOS 轻量、极速、基于 BusyBox 的
 | 控制中心与诊断 | 基础诊断页 | 全 11 款机型适配的图形控制中心（中/英文切换、按键/摇杆测试、USB 存储入口） |
 | 开机动画与背光同步 | 仅支持静态启动图与 WAV 音效 | 内置 `baseos-boot-anim` 60fps 开机动画与 ALSA 音频播放器，配合 loader 压黑与统一亮屏 |
 | 指示灯控制接口 | 仅内核固定策略 | 新增 `/usr/sbin/baseos-led`，三路独立控制电源绿灯、低电量红灯与橙色充电灯（均支持常亮/熄灭/闪烁/呼吸/自动） |
-| 启动与关机优化 | v1.6.0-pre 原生快启 | 首帧前 `/data` 只读挂载、首帧后 2s 延迟后台服务、512ms 充电模式长按开机与关机安全卸载 |
-| Vulkan 图形支持 | v1.6.0-pre Mesa PanVK | 完整保留 Mesa PanVK（基于原厂 Mali kbase 驱动输出到 fbdev） |
+| 启动与关机优化 | v1.6.0 原生快启与无黑屏重启/关机 | 首帧前 `/data` 只读挂载、首帧后 2s 延迟后台服务、512ms 充电模式长按开机与关机安全卸载 |
+| Vulkan 图形支持 | v1.6.0 Mesa PanVK | 完整保留 Mesa PanVK（基于原厂 Mali kbase 驱动输出到 fbdev） |
 | 发布构建 | 单机或上游流程 | 统一的全 11 机型 `.img.zip` 刷机镜像与 `.bosupd` A/B 升级包工作流 |
 
 ## 2. 安装与 A/B 升级
@@ -275,6 +275,17 @@ headphone_pop_fix=false
 - [Mesa PanVK Vulkan 支持说明](13-vulkan.md)
 
 ## 10. 更新日志（Changelog）
+
+### v1.6.0.3
+- **同步上游 `pvaibhav/BaseOS` v1.6.0 正式版及 `#53` 热修（`7579356`）**：
+  - **每机 DRAM DQ 位延迟训练与 SID 绑定缓存**（#48）：修复部分 LPDDR4 机型偶发内存时序异常，首次训练后结果缓存于扇区 16 供后续快启复用。
+  - **全 11 款机型 USB 音频驱动**（#25）：OTG 端口统一支持 USB 音频适配器。
+  - **软件 PWM 震动驱动（`h700_rumble_pwm`，#43）**：通过 `ANBERNIC-keys` `EV_FF` 提供平滑震动强度调节。
+  - **实验性在线屏幕刷新率控制**：新增 `h700_panel_refresh` 内核模块、`/usr/sbin/baseos-refresh` 与交互式校准器 `baseos-refresh-calibrate`（含超时自动回退保护）。
+  - **`ewdb` 调试桥与独立 USB 存储模式**（#49）：以纯 Go 静态 `ewdbd` 替代旧版 `adbd`，并将 USB 存储切换为独立单功能模式（保留 `nofua=0`）。
+  - **无黑屏直通重启与加固关机**：引入 `power-quiesce.sh` 与直通 `reboot -f`，避免 USB 连接或异常状态下的黑屏卡死；加固 `axp-off` 断电时序并保留 `--set-onlevel`（512 ms 充电模式长按开机）。
+  - **PortMaster 基础系统契约**：内置静态 GNU Bash 5.2、轻量 `baseos-udevd`（24 KB 内存占用）、`/data/cache` 可写缓存目录与 24 MiB 剩余空间自动清理（整合至首帧后 `/data` 读写重挂载流程，不影响冷启动速度），以及 `libmali.so.1`、`lib32` 符号链接。
+  - **只读根分区 `/mnt/boot` 修复（#53）与开源协议文件**：预建 `/mnt/boot` 挂载点，并随镜像打包 `LICENSE` 与 `THIRD-PARTY-LICENSES.md`。
 
 ### v1.6.0.2
 - **新增独立三灯控制工具（`/usr/sbin/baseos-led`）**：支持独立或并发控制电源绿灯（`work`）、低电量红灯（`lowpwr`）与 AXP2202 橙色充电灯（`chg`）；`work`/`lowpwr` 动态读取设备树引脚并切换 PIO `CFG`，支持 `on`/`off`/`blink-slow`/`blink-fast`/`breathe`/`auto`/`status`（含 125 Hz 余弦 Gamma 2.2 软件呼吸灯与自定义周期 `[period_ms]`，不受内核 10 秒电量轮询覆盖）；`chg` 通过 AXP2202 `REG 0x70` 硬件支持 `on`/`off`/`blink-slow`/`blink-fast`/`breathe`/`auto`/`status`。
