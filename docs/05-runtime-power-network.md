@@ -23,11 +23,12 @@ from the wake set, so POWER wakes the device but opening the lid alone does
 not. Non-SP kernels do not expose `os_sleep` and use the full USB-stop path.
 
 When the fast native loader is installed, `rcS` (and `baseos-boot-migrate`
-after installing it) runs `native-health --sync-wake-dram` so the capsule's
-sector-16 header holds this unit's own memory settings. On standby wake, the
-capsule hands that block to the embedded vendor `boot0` before resume. Already
-synced cards exit after a single direct-I/O sector read; moving a card to a
-different unit updates the header on its next boot.
+after installing it) runs `native-health --sync-wake-dram` so the boot
+capsule's sector-16 header (the small entry wrapper loaded first from the card;
+see [fast boot](12-kernel-gzip.md)) holds this unit's own memory settings. On
+standby wake, the capsule hands that block to the embedded vendor `boot0`
+before resume. Already synced cards exit after a single direct-I/O sector read;
+moving a card to a different unit updates the header on its next boot.
 
 ## 3. Wi-Fi
 
@@ -123,6 +124,56 @@ must also check audible start and stop behavior, headphone insertion and
 removal, suspend and resume, and the added boot cost on each target. A
 successful cross-build does not prove any of those hardware results.
 
+### USB audio
+
+Six targets have vendor kernels without the USB audio class driver: RG28XX,
+RG34XX, RG35XX H, RG35XX Pro, RG35XX SP and RG CubeXX. Their kernels set
+`CONFIG_SND_USB=y` but not `CONFIG_SND_USB_AUDIO`. For these targets, the
+rootfs includes `snd-hwdep.ko`, `snd-usbmidi-lib.ko` and `snd-usb-audio.ko`,
+built from the vendor kernel configuration with `CONFIG_SND_USB_AUDIO=m`.
+The other targets have the driver built in and ship no modules.
+
+`rcS` loads the three modules in dependency order in the background, so the
+frontend does not wait for them. A USB DAC or headset that is connected in
+OTG host mode then shows up as an additional ALSA card after the built-in
+cards. See [USB adb and OTG](08-usb-adb-and-otg.md) for USB role selection.
+
+`build-usb-audio-modules.sh` builds the modules once for each distinct vendor
+configuration, which is one build for these six targets. It then checks the
+modules against each target's own kernel. The check rejects:
+
+- a configuration change, other than the USB audio options, caused by
+  enabling the driver;
+- a vermagic or `struct module` layout that differs from the vendor modules;
+- an import without a symbol version, or with a version that the kernel or an
+  earlier module does not export;
+- a module dependency that is missing or that loads later;
+- an export that the kernel already provides.
+
+Validated on RG34XX with USB headphones.
+
+### Rumble (software PWM)
+
+Stock H700 kernels expose two rumble paths — the sysfs
+`/sys/class/power_supply/axp2202-battery/moto` node (used by NextUI and
+minarch) and the `ANBERNIC-keys` `EV_FF` input device (used by standalone SDL2
+and PortMaster ports). Both drive the vibration motor at full battery voltage
+with plain on/off control, which feels harsh and ignores rumble intensity.
+
+Each rootfs ships `h700_rumble_pwm.ko` (compiled alongside the audio module in
+`build-audio-module.sh` and loaded in the background by `rcS`). It wraps both
+paths with a 50 Hz software PWM timer:
+
+- Boolean writes to `moto` are capped at `max_duty_pct` (default **60%**).
+- Graded `FF_RUMBLE` magnitudes from `EV_FF` map proportionally across
+  `min_duty_pct` (default **40%**) to `max_duty_pct` (default **60%**).
+- A suspend notifier stops the motor cleanly before deep sleep.
+
+Both `min_duty_pct` and `max_duty_pct` are standard module parameters (`0–100`)
+under `/sys/module/h700_rumble_pwm/parameters/`. `tests/test-rumble-pwm.py`
+checks the rumble logic, and `tools/audio_module.py` verifies the compiled
+module against each target's vendor kernel during the build.
+
 ## 4. Bluetooth audio
 
 `rtk_hciattach` attaches the controller UART. The `systemctl` shim starts D-Bus
@@ -134,45 +185,31 @@ See [validation coverage](06-status-and-lessons.md) for hardware checks.
 
 ## 5. Power button and shutdown
 
-BaseOS provides `poweroff` and `reboot` wrappers. `baseos-poweroff` creates
-`/run/poweroff-requested`, and `baseos-reboot` clears it.
+BaseOS provides `poweroff` and `reboot` wrappers (`baseos-poweroff` and
+`baseos-reboot`) that perform a safe direct shutdown by default, without
+routing through BusyBox `init`'s `rcK` teardown (which can hang in black-screen
+limbo on H700 hardware, especially over USB):
 
-`baseos-poweroff` hands over to BusyBox, and `rcK` stops other processes, saves
-entropy, disables swap and flushes writes. For power-off `rcK` then calls
-`axp-off --now`, which requires persistent filesystems to be read-only before
-it cuts processor power through the PMIC. If the PMIC helper refuses, shutdown
-falls back to BusyBox's kernel path after filesystem cleanup.
+- Both commands create `/run/baseos-shutting-down` (stopping `frontend-session`
+  from respawning mid-shutdown), gracefully stop processes holding `/mnt/sdcard`
+  or `/data`, save `/data/random-seed`, disable swap, disconnect any active
+  USB mass-storage gadget, flush writes, and remount persistent filesystems
+  read-only.
+- `baseos-reboot` clears `/run/poweroff-requested` and invokes direct kernel
+  restart (`busybox reboot -f`).
+- `baseos-poweroff` creates `/run/poweroff-requested` and calls `axp-off --now`,
+  which verifies every persistent filesystem is read-only before running the
+  AXP2202 limbo-free power-cut sequence (masking IRQ enables `0x40..0x44`,
+  clearing pending IRQ statuses `0x48..0x4C`, setting `PWROFF_EN` `0x22=0x0A`,
+  settling 50 ms, and writing `SOFT_PWROFF` `0x27=0x01` as a plain store to
+  clear the stock `PWROK`-restart bit). If `axp-off` cannot cut power, it falls
+  back to `busybox poweroff -f`.
 
-`baseos-reboot` does not go through init at all: it clears the marker, syncs,
-and writes the PMIC's restart bit — the same reset the reset button performs.
-The kernel's own restart does not come back on this hardware: the panel stays
-dark, the power LED goes out, and even POWER does nothing until the reset
-button, with or without a USB host attached. A shutdown step that unmounts or
-remounts the card blocks, and because init waits for `rcK` the kernel never
-reaches `machine_restart`; once it is inside that path, `sysrq-trigger` cannot
-recover it either. BusyBox's reboot stays as the fallback for a board where the
-PMIC write does not take effect.
-
-```
-axp-off                # read-only probe: prints the PMIC and REG27H
-axp-off --restart      # sync first; the PMIC resets within a second
-axp-off --now          # power off, after flushing and read-only remounts
-```
-
-`--restart` writes REG 0x27 bit 1 and retries the transfer, because the kernel's
-`axp20x` driver still owns that bus and its regmap can be mid-transaction. The
-attempts are appended to `/data/axp-restart.log`, but a successful restart cuts
-the rails before those pages reach the card: a missing file is the expected
-outcome, not a failure.
-
-This matters most after an update, when the slot has already been flipped and
-only a restart boots the new system. A frontend that restarts through its own
-helper — NextUI's `reboot_next` — keeps its own path; when that helper fails and
-the frontend falls back to a bare `reboot`, it lands on the BaseOS wrapper.
-
-Frontends should use the BaseOS commands so that shutdown intent and cleanup
-are kept. Calling BusyBox applets directly, or using frontend-specific helpers,
-can bypass them. A long power-button press forces a hardware power-off.
+`rcK` remains as a fallback for direct signals to PID 1 and uses the same
+hardened `axp-off --now` when `/run/poweroff-requested` is present. Frontends
+can call plain `reboot` and `poweroff` directly without shipping
+hardware-specific workarounds. A long power-button press forces a hardware
+power-off.
 
 Boots that start from the charger use the early charging path before normal
 services start; see [charger-only boot](11-charger-only-boot.md).

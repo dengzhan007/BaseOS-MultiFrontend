@@ -1,7 +1,6 @@
-/* AXP2202 (AXP717 register map) soft poweroff and hard restart. Keep the
- * kernel driver bound; identify its client before touching the single
- * supported register, 0x27. Without --now or --restart this is a read-only
- * probe. See docs/05-runtime-power-network.md.
+/* AXP2202 (AXP717 register map) soft poweroff. Keep the kernel driver bound;
+ * identify its client before touching the single supported register, 0x27.
+ * Without --now this is a read-only probe. See docs/05-runtime-power-network.md.
  */
 #include <dirent.h>
 #include <errno.h>
@@ -13,18 +12,28 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
-#include <time.h>
 #include <sys/mount.h>
+#include <time.h>
 #include <unistd.h>
 
-#define DRIVER_SUBPATH  "/bus/i2c/drivers/axp20x-i2c"
-#define EXPECT_ADDR     0x34
-#define REG             0x27   /* poweroff / restart control */
-#define REG_ONLEVEL     0x26   /* IRQLEVEL[5:4] / OFFLEVEL[3:2] / ONLEVEL[1:0] */
-#define ONLEVEL_MASK    0x03
+#define DRIVER_SUBPATH    "/bus/i2c/drivers/axp20x-i2c"
+#define EXPECT_ADDR       0x34
+#define REG_PWROFF_EN     0x22   /* power-off enable control */
+#define REG               0x27   /* software power-off / reset control */
+#define REG_ONLEVEL       0x26   /* IRQLEVEL[5:4] / OFFLEVEL[3:2] / ONLEVEL[1:0] */
+#define ONLEVEL_MASK      0x03
+#define REG_IRQ_EN_FIRST  0x40
+#define REG_IRQ_EN_LAST   0x44
+#define REG_IRQ_ST_FIRST  0x48
+#define REG_IRQ_ST_LAST   0x4C
 
-#define SOFT_PWROFF   (1 << 0)
-#define RESTART       (1 << 1)   /* masked off every write — never set this */
+/* PWROFF_EN: bit3 LDO over-current + bit1 long-press power-off; bit0 cleared
+ * so button events power off instead of restarting. */
+#define PWROFF_EN_VALUE   0x0A
+/* Plain store of bit0 (SOFT_PWROFF) also clears bit1 (RESTART) and bit3
+ * (PWROK pull-low restart, left set by stock firmware, which otherwise bounces
+ * the SoC straight back on as the rails collapse). */
+#define SOFT_PWROFF_VALUE 0x01
 
 /* Kernel/DT identification, not a silicon ID. Only add measured parts. */
 static const char *const KNOWN_PARTS[] = { "axp2202" };
@@ -110,16 +119,44 @@ static int rd(int fd, unsigned char *out)
 	return rd_reg(fd, REG, out);
 }
 
-/* Appended on the restart path only: the one line that says whether the PMIC
- * took the request, which is what has to be known when a restart ends in a
- * dark panel. Kept on /data because /run does not survive the reset. */
-static void restart_trace(const char *what, unsigned char cur, unsigned char val)
+static int wr(int fd, unsigned char reg, unsigned char val)
 {
-	FILE *f = fopen("/data/axp-restart.log", "a");
-	if (!f)
+	unsigned char buf[2] = { reg, val };
+
+	if (write(fd, buf, sizeof buf) != (ssize_t)sizeof buf) {
+		fprintf(stderr, "axp-off: write 0x%02x to reg 0x%02x: %s\n",
+			val, reg, strerror(errno));
+		return -1;
+	}
+	return 0;
+}
+
+/* Mask and clear every AXP2202 interrupt before cutting power. A pending
+ * unmasked IRQ (such as the power-button edge that asked for shutdown) holds
+ * the IRQ pin low for >16 ms and powers the PMU straight back on. */
+static void quiesce_irqs(int fd, unsigned char saved_en[5], int *saved_ok)
+{
+	unsigned char reg;
+
+	*saved_ok = 1;
+	for (reg = REG_IRQ_EN_FIRST; reg <= REG_IRQ_EN_LAST; reg++) {
+		if (rd_reg(fd, reg, &saved_en[reg - REG_IRQ_EN_FIRST]))
+			*saved_ok = 0;
+	}
+	for (reg = REG_IRQ_EN_FIRST; reg <= REG_IRQ_EN_LAST; reg++)
+		wr(fd, reg, 0x00);
+	for (reg = REG_IRQ_ST_FIRST; reg <= REG_IRQ_ST_LAST; reg++)
+		wr(fd, reg, 0xFF);
+}
+
+static void restore_irqs(int fd, const unsigned char saved_en[5], int saved_ok)
+{
+	unsigned char reg;
+
+	if (!saved_ok)
 		return;
-	fprintf(f, "%ld %s 0x%02x->0x%02x\n", (long)time(NULL), what, cur, val);
-	fclose(f);
+	for (reg = REG_IRQ_EN_FIRST; reg <= REG_IRQ_EN_LAST; reg++)
+		wr(fd, reg, saved_en[reg - REG_IRQ_EN_FIRST]);
 }
 
 static int volatile_fs(const char *type)
@@ -234,15 +271,13 @@ int main(int argc, char **argv)
 	const char *sysroot;
 	char bus_path[512], whence[128], part[64];
 	unsigned bus = 0, addr = 0;
-	int fd, i, arm = 0, restart = 0, onlevel_bits = -1, onlevel_ms = 0;
+	int fd, i, arm = 0, onlevel_bits = -1, onlevel_ms = 0;
 	unsigned long funcs;
 	unsigned char cur, val;
 
 	for (i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--now"))
 			arm = 1;
-		else if (!strcmp(argv[i], "--restart"))
-			restart = 1;
 		else if (!strcmp(argv[i], "--set-onlevel") && i + 1 < argc) {
 			const char *ms = argv[++i];
 			if (!strcmp(ms, "128")) { onlevel_bits = 0; onlevel_ms = 128; }
@@ -250,16 +285,16 @@ int main(int argc, char **argv)
 			else if (!strcmp(ms, "1000")) { onlevel_bits = 2; onlevel_ms = 1000; }
 			else if (!strcmp(ms, "2000")) { onlevel_bits = 3; onlevel_ms = 2000; }
 			else {
-				fprintf(stderr, "usage: axp-off [--now | --restart | --set-onlevel <128|512|1000|2000>]\n");
+				fprintf(stderr, "usage: axp-off [--now | --set-onlevel <128|512|1000|2000>]\n");
 				return 2;
 			}
 		} else {
-			fprintf(stderr, "usage: axp-off [--now | --restart | --set-onlevel <128|512|1000|2000>]\n");
+			fprintf(stderr, "usage: axp-off [--now | --set-onlevel <128|512|1000|2000>]\n");
 			return 2;
 		}
 	}
-	if ((arm + restart + (onlevel_bits >= 0)) > 1) {
-		fprintf(stderr, "usage: axp-off [--now | --restart | --set-onlevel <128|512|1000|2000>]\n");
+	if (arm && onlevel_bits >= 0) {
+		fprintf(stderr, "usage: axp-off [--now | --set-onlevel <128|512|1000|2000>]\n");
 		return 2;
 	}
 
@@ -309,10 +344,8 @@ int main(int argc, char **argv)
 		}
 		val = (unsigned char)((reg26 & ~ONLEVEL_MASK) | (onlevel_bits & ONLEVEL_MASK));
 		if (val != reg26) {
-			if (write(fd, (unsigned char[]){ REG_ONLEVEL, val }, 2) != 2) {
-				fprintf(stderr, "axp-off: write REG26H: %s\n", strerror(errno));
+			if (wr(fd, REG_ONLEVEL, val))
 				return 1;
-			}
 			if (rd_reg(fd, REG_ONLEVEL, &verify) || verify != val) {
 				fprintf(stderr, "axp-off: verify REG26H failed (got 0x%02x, want 0x%02x)\n", verify, val);
 				return 1;
@@ -321,39 +354,12 @@ int main(int argc, char **argv)
 		printf("axp-off: REG26H 0x%02x -> 0x%02x (onlevel=%dms)\n", reg26, val, onlevel_ms);
 		return 0;
 	}
-
 	if (rd(fd, &cur)) {
 		fprintf(stderr, "axp-off: read REG27H: %s\n", strerror(errno));
 		return 1;
 	}
 
-	if (restart) {
-		/* The kernel's own restart drops to a halt on this hardware: the
-		 * panel goes dark and even POWER does nothing until reset. Asking
-		 * the PMIC for a restart is the same reset the button performs, and
-		 * it does not depend on any part of the kernel shutdown path, so it
-		 * cannot get stuck there. No filesystem work: sync is the caller's. */
-		val = (unsigned char)((cur & ~SOFT_PWROFF) | RESTART);
-		printf("axp-off: REG27H 0x%02x -> 0x%02x (restart)\n", cur, val);
-		fflush(stdout);
-		/* The kernel driver still owns this bus and its regmap can be mid
-		 * transaction, so a single write is not enough evidence that the
-		 * PMIC saw the bit. Retry, and record every attempt. */
-		for (int try = 0; try < 5; try++) {
-			if (write(fd, (unsigned char[]){ REG, val }, 2) == 2) {
-				restart_trace("wrote", cur, val);
-				break;
-			}
-			restart_trace("write-failed", cur, val);
-			usleep(200000);
-		}
-		sleep(5);
-		restart_trace("still-running", cur, val);
-		fprintf(stderr, "axp-off: still running after restart request\n");
-		return 1;
-	}
-
-	val = (unsigned char)((cur & ~RESTART) | SOFT_PWROFF);
+	val = SOFT_PWROFF_VALUE;
 
 	printf("axp-off: REG27H 0x%02x -> 0x%02x\n", cur, val);
 	if (!arm) {
@@ -363,21 +369,40 @@ int main(int argc, char **argv)
 
 	if (prepare_poweroff())
 		return 1;
-	/* Filesystem cleanup may take time; preserve the current control bits. */
+	/* Filesystem cleanup may take time; confirm the PMIC still answers before
+	 * touching any control register. */
 	if (rd(fd, &cur)) {
 		fprintf(stderr, "axp-off: final REG27H read failed; refusing power cut\n");
 		return 1;
 	}
-	val = (unsigned char)((cur & ~RESTART) | SOFT_PWROFF);
 	fflush(stdout);
 
-	if (write(fd, (unsigned char[]){ REG, val }, 2) != 2)
-		fprintf(stderr, "axp-off: write REG27H: %s\n", strerror(errno));
+	{
+		unsigned char saved_en[5] = { 0 };
+		int saved_en_ok = 0;
+		unsigned char orig_pwroff_en = 0;
+		int have_pwroff_en = (rd_reg(fd, REG_PWROFF_EN, &orig_pwroff_en) == 0);
+		unsigned char next_pwroff_en = have_pwroff_en
+			? (unsigned char)((orig_pwroff_en & ~0x01u) | PWROFF_EN_VALUE)
+			: PWROFF_EN_VALUE;
 
-	/* Allow the write to take effect before the caller can restore writable
-	 * mounts or enter kernel shutdown, even if the adapter reported an error.
-	 * There is no retry of a power command. */
-	sleep(5);
+		quiesce_irqs(fd, saved_en, &saved_en_ok);
+		wr(fd, REG_PWROFF_EN, next_pwroff_en);
+		{
+			struct timespec settle = { .tv_sec = 0, .tv_nsec = 50000000 };
+			nanosleep(&settle, NULL);
+		}
+		wr(fd, REG, SOFT_PWROFF_VALUE);
+
+		/* Allow the write to take effect before the caller can restore writable
+		 * mounts or enter kernel shutdown, even if the adapter reported an error.
+		 * There is no retry of a power command. If the SoC survives, restore the
+		 * saved IRQ enables and REG22 so charger mode can still catch POWER keys. */
+		sleep(5);
+		if (have_pwroff_en)
+			wr(fd, REG_PWROFF_EN, orig_pwroff_en);
+		restore_irqs(fd, saved_en, saved_en_ok);
+	}
 	fprintf(stderr, "axp-off: still running after poweroff request\n");
 	return 1;
 }

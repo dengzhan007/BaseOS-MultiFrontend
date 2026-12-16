@@ -221,12 +221,27 @@ reset_card
 rm -f /data/update/state
 cat > /mnt/sdcard/launch.sh <<'EOF'
 #!/bin/sh
+env > /tmp/frontend-env.log
 echo steady-state > /tmp/frontend.log
 EOF
 run_session
 [ "$status" -eq 0 ] || { cat /tmp/session-console.log >&2; fail "steady-state launch failed"; }
 [ ! -e /tmp/update.log ] || fail "steady-state boot incorrectly confirmed an update"
-echo "ok: steady-state boot skips update confirmation without trial state"
+grep -qx 'XDG_CACHE_HOME=/data/cache' /tmp/frontend-env.log || fail "default XDG_CACHE_HOME not exported"
+grep -qx 'MESA_SHADER_CACHE_MAX_SIZE=32M' /tmp/frontend-env.log || fail "default MESA_SHADER_CACHE_MAX_SIZE not exported"
+echo "ok: steady-state boot skips update confirmation without trial state and exports default cache env"
+
+reset_card
+cat > /mnt/sdcard/launch.sh <<'EOF'
+#!/bin/sh
+env > /tmp/frontend-env.log
+echo override > /tmp/frontend.log
+EOF
+XDG_CACHE_HOME=/mnt/sdcard/.cache MESA_SHADER_CACHE_MAX_SIZE=64M run_session
+[ "$status" -eq 0 ] || { cat /tmp/session-console.log >&2; fail "override cache env launch failed"; }
+grep -qx 'XDG_CACHE_HOME=/mnt/sdcard/.cache' /tmp/frontend-env.log || fail "XDG_CACHE_HOME override not preserved"
+grep -qx 'MESA_SHADER_CACHE_MAX_SIZE=64M' /tmp/frontend-env.log || fail "MESA_SHADER_CACHE_MAX_SIZE override not preserved"
+echo "ok: frontend-session preserves caller-supplied cache env overrides"
 
 echo "frontend session tests passed"
 TEST
