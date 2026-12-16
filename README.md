@@ -20,11 +20,10 @@
 
 ![BaseOS startup time across releases](assets/boot-times.svg)
 
-## 近期更新 / Recent Changes（v1.6.0.2）
+## 近期更新 / Recent Changes（v1.6.0.3）
 
-- 新增 `/usr/sbin/baseos-led` 三路独立 LED 控制工具（`work` / `lowpwr` / `chg`），三灯均支持常亮、熄灭、闪烁、呼吸与交回自动管理，其中绿灯与红灯支持自定义呼吸/闪烁周期（`period_ms`）并可三灯同时驱动。
-- 实现 native loader 早期背光压黑并与 `baseos-boot-anim`、`.bosupd` A/B 升级、USB 存储及控制中心统一亮屏同步。
-- 充电模式长按开机时间由 `1000 ms` 缩短至 `512 ms`，并修复 `frontend-session` 在 `/data` 只读时跳过 `baseos-boot-migrate` 的问题。
+- **同步上游 `pvaibhav/BaseOS` v1.6.0 正式版及 `#53` 修复（`7579356`）**：合入每机 DRAM DQ 位延迟训练缓存（#48）、全 11 款机型 USB 音频驱动（#25）、软件 PWM 震动（`h700_rumble_pwm`，#43）、实验性在线刷新率调节（`h700_panel_refresh` / `baseos-refresh`）、`ewdb` 调试桥替代 `adbd` + 独立 USB 存储模式（#49）、无黑屏直通重启/关机（`power-quiesce.sh` + 加固版 `axp-off`）、PortMaster 系统契约（静态 GNU Bash 5.2、`baseos-udevd`、`/data/cache` 24 MiB 余量保护、`libmali.so.1`/`lib32` 符号链接）与只读根分区预建 `/mnt/boot` 挂载点（#53）。
+- **完整保留多前端增强特性**：保留零修改多前端控制中心、60fps 开机动画与早期背光压黑同步、三路独立 LED 控制工具（`/usr/sbin/baseos-led`）、512 ms 充电模式长按开机及首帧前 `/data` 只读挂载提速策略。
 - 完整更新记录见 [更新日志（Changelog）](docs/BASEOS-MULTIFRONTEND-GUIDE.md#10-更新日志changelog)。
 
 ## 快速开始 / Quick Start

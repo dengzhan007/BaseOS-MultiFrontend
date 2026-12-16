@@ -83,10 +83,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: work/tools
-          key: h700-tools-v2-${{ runner.os }}-${{ hashFiles('build-tools.sh', 'tools/tools-stamp.sh', 'tools/docker-platform.sh', 'src/adbd-patches/*', 'tools/*.c', 'tools/*.h') }}
+          key: h700-tools-v3-${{ runner.os }}-${{ hashFiles('build-tools.sh', 'tools/tools-stamp.sh', 'tools/docker-platform.sh', 'tools/*.c', 'tools/*.h') }}
           restore-keys: |
-            h700-tools-v2-
-            h700-tools-v1-
+            h700-tools-v3-
 
       - name: Build or reuse static H700 tools
         run: |
@@ -94,20 +93,21 @@ jobs:
           expected_stamp="$(sh tools/tools-stamp.sh)"
           valid=1
           stale=0
-          if [ ! -x work/tools/busybox ] || [ ! -s work/tools/.stamp ]; then
+          if [ ! -x work/tools/busybox ] || [ ! -s work/tools/.stamp ] || [ ! -d work/tools/licenses ]; then
             valid=0
           elif [ "$(cat work/tools/.stamp)" != "$expected_stamp" ]; then
             echo "In-repo tools are stale; rebuilding only binaries from src/."
             rm -f work/tools/fbsplash work/tools/baseos-control-center \
                   work/tools/gptgrow work/tools/gptslot work/tools/axp-off \
                   work/tools/charger-wait work/tools/boot-clock \
-                  work/tools/native-health work/tools/baseos-regs work/tools/baseos-boot-anim work/tools/baseos-led
+                  work/tools/native-health work/tools/baseos-regs work/tools/baseos-boot-anim work/tools/baseos-led \
+                  work/tools/baseos-udevd work/tools/baseos-refresh-calibrate
             valid=0
             stale=1
           else
-            for tool in busybox dropbearmulti curl fbsplash baseos-control-center \
+            for tool in busybox bash dropbearmulti curl fbsplash baseos-control-center \
               gptgrow gptslot charger-wait boot-clock native-health baseos-regs baseos-boot-anim baseos-led \
-              axp-off e2fsck sftp-server adbd avahi-daemon; do
+              baseos-udevd baseos-refresh-calibrate axp-off e2fsck sftp-server ewdbd avahi-daemon; do
               if [ ! -x "work/tools/$tool" ]; then
                 valid=0
                 break
@@ -129,7 +129,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: work/tools
-          key: h700-tools-v2-${{ runner.os }}-${{ hashFiles('build-tools.sh', 'tools/tools-stamp.sh', 'tools/docker-platform.sh', 'src/adbd-patches/*', 'tools/*.c', 'tools/*.h') }}
+          key: h700-tools-v3-${{ runner.os }}-${{ hashFiles('build-tools.sh', 'tools/tools-stamp.sh', 'tools/docker-platform.sh', 'tools/*.c', 'tools/*.h') }}
 
       - name: Restore H700 Vulkan driver cache
         id: vulkan-cache
