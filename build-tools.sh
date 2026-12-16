@@ -31,16 +31,18 @@ TOOLS="$HERE/work/tools"
 mkdir -p "$TOOLS"
 # Do not let obsolete helpers or binaries linger in a reused tools directory.
 rm -f "$TOOLS/usb-gadget-watch" "$TOOLS/adbd"
-rm -rf "$TOOLS/licenses"
 mkdir -p "$TOOLS/licenses"
 
+if [ -x "$TOOLS/busybox" ] && [ -x "$TOOLS/dropbearmulti" ] && [ -s "$TOOLS/licenses/dropbear/LICENSE" ]; then
+  echo "reusing tools: busybox dropbearmulti"
+else
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out alpine:3.20 sh -euc '
   apk add -q busybox-static
   cp /bin/busybox.static /out/busybox
 
   apk add -q build-base zlib-dev zlib-static curl
   cd /tmp
-  curl -fsSLO https://matt.ucc.asn.au/dropbear/releases/dropbear-2024.85.tar.bz2
+  curl -fsSLO --retry 5 --retry-delay 5 https://matt.ucc.asn.au/dropbear/releases/dropbear-2024.85.tar.bz2
   tar xf dropbear-2024.85.tar.bz2
   cd dropbear-2024.85
   ./configure --enable-static --disable-lastlog --disable-wtmp >/dev/null
@@ -50,16 +52,20 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out al
   cp LICENSE /out/licenses/dropbear/LICENSE
   chmod 755 /out/busybox /out/dropbearmulti
 '
+fi
 
 # bash: static GNU Bash 5.2 so hardcoded #!/bin/bash scripts (such as
 # PortMaster ports and frontend helpers) work directly on read-only / without
 # overlayfs hacks; /bin/sh remains BusyBox ash for all BaseOS scripts.
+if [ -x "$TOOLS/bash" ] && [ -s "$TOOLS/licenses/bash/COPYING" ]; then
+  echo "reusing tools: bash"
+else
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out alpine:3.20 sh -euc '
   apk add -q build-base ca-certificates tar gzip
   BASH_VERSION=5.2.37
   BASH_SHA256=9599b22ecd1d5787ad7d3b7bf0c59f312b3396d1e281175dd1f8a4014da621ff
   cd /tmp
-  wget -q "https://ftp.gnu.org/gnu/bash/bash-$BASH_VERSION.tar.gz"
+  for i in 1 2 3 4 5; do wget -q -O "bash-$BASH_VERSION.tar.gz" "https://ftp.gnu.org/gnu/bash/bash-$BASH_VERSION.tar.gz" && break; sleep 5; done
   echo "$BASH_SHA256  bash-$BASH_VERSION.tar.gz" | sha256sum -c -
   tar xf "bash-$BASH_VERSION.tar.gz"
   cd "bash-$BASH_VERSION"
@@ -72,17 +78,21 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out al
   cp COPYING /out/licenses/bash/COPYING
   chmod 755 /out/bash
 '
+fi
 
 # curl: NextUI's HTTP layer invokes the CLI for RetroAchievements. Build it in
 # a clean container so it cannot inherit configure state from another tool.
 # The pinned static binary carries no StockMod or frontend ABI dependency.
+if [ -x "$TOOLS/curl" ] && [ -s "$TOOLS/ca-certificates.crt" ] && [ -s "$TOOLS/licenses/curl/COPYING" ]; then
+  echo "reusing tools: curl"
+else
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out alpine:3.20 sh -euc '
   apk add -q build-base ca-certificates tar xz perl \
     openssl-dev openssl-libs-static zlib-dev zlib-static
   CURL_VERSION=8.21.0
   CURL_SHA256=aa1b66a70eace83dc624508745646c08ae561de512ab403adffb93ac87fc72e6
   cd /tmp
-  wget -q "https://curl.se/download/curl-$CURL_VERSION.tar.xz"
+  for i in 1 2 3 4 5; do wget -q -O "curl-$CURL_VERSION.tar.xz" "https://curl.se/download/curl-$CURL_VERSION.tar.xz" && break; sleep 5; done
   echo "$CURL_SHA256  curl-$CURL_VERSION.tar.xz" | sha256sum -c -
   tar xf "curl-$CURL_VERSION.tar.xz"
   cd "curl-$CURL_VERSION"
@@ -101,6 +111,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out al
   cp /etc/ssl/certs/ca-certificates.crt /out/ca-certificates.crt
   chmod 755 /out/curl
 '
+fi
 
 # fbsplash: framebuffer boot splash (Lexend wordmark via freetype).
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
@@ -161,12 +172,19 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
 # BaseOS boots without it, so rcS runs this checker itself, and only when the
 # filesystem carries recorded errors. Built alone and static; nothing else from
 # e2fsprogs ships.
+if [ -x "$TOOLS/e2fsck" ] && [ -s "$TOOLS/licenses/e2fsprogs/NOTICE" ]; then
+  echo "reusing tools: e2fsck"
+else
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out alpine:3.20 sh -euc '
   apk add -q build-base linux-headers ca-certificates tar xz
   E2FS_VERSION=1.47.2
   E2FS_SHA256=08242e64ca0e8194d9c1caad49762b19209a06318199b63ce74ae4ef2d74e63c
   cd /tmp
-  wget -q "https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v$E2FS_VERSION/e2fsprogs-$E2FS_VERSION.tar.xz"
+  for i in 1 2 3 4 5; do
+    wget -q -O "e2fsprogs-$E2FS_VERSION.tar.xz" "https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v$E2FS_VERSION/e2fsprogs-$E2FS_VERSION.tar.xz" && break
+    wget -q -O "e2fsprogs-$E2FS_VERSION.tar.xz" "https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v$E2FS_VERSION/e2fsprogs-$E2FS_VERSION.tar.xz" && break
+    sleep 5
+  done
   echo "$E2FS_SHA256  e2fsprogs-$E2FS_VERSION.tar.xz" | sha256sum -c -
   tar xf "e2fsprogs-$E2FS_VERSION.tar.xz"
   cd "e2fsprogs-$E2FS_VERSION"
@@ -181,17 +199,21 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out al
   cp NOTICE /out/licenses/e2fsprogs/NOTICE
   chmod 755 /out/e2fsck
 '
+fi
 
 # sftp-server: dropbear 2024.85 ships the sftp subsystem execing
 # SFTPSERVER_PATH=/usr/libexec/sftp-server, so the transport (owned by dropbear)
 # hands each sftp session to this OpenSSH helper. It needs no crypto of its own,
 # so build it without OpenSSL and without zlib for a small static binary.
+if [ -x "$TOOLS/sftp-server" ] && [ -s "$TOOLS/licenses/openssh/LICENCE" ]; then
+  echo "reusing tools: sftp-server"
+else
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out alpine:3.20 sh -euc '
   apk add -q build-base linux-headers ca-certificates zlib-dev zlib-static
   OPENSSH_VERSION=10.4p1
   OPENSSH_SHA256=ef6026dd2aea8d56059638d5d3262902c892ceba9f88395835e0d06d3fb63238
   cd /tmp
-  wget -q "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-$OPENSSH_VERSION.tar.gz"
+  for i in 1 2 3 4 5; do wget -q -O "openssh-$OPENSSH_VERSION.tar.gz" "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-$OPENSSH_VERSION.tar.gz" && break; sleep 5; done
   echo "$OPENSSH_SHA256  openssh-$OPENSSH_VERSION.tar.gz" | sha256sum -c -
   tar xf "openssh-$OPENSSH_VERSION.tar.gz"
   cd "openssh-$OPENSSH_VERSION"
@@ -203,19 +225,22 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out al
   cp LICENCE /out/licenses/openssh/LICENCE
   chmod 755 /out/sftp-server
 '
+fi
 
 # ewdbd: e-waste debug bridge (BrandonKowalski/ewdb). Drop-in replacement for
 # adbd speaking current adb protocol (shell v2, exec, sync, forward/reverse)
 # over USB FunctionFS only (no network listener), plus bundled tools (getprop,
 # logcat, input, screencap, bugreportz). Pure Go, static, zero libc dependency;
 # built from a pinned commit archive using its vendored modules (GOPROXY=off).
+if [ -x "$TOOLS/ewdbd" ] && [ -s "$TOOLS/licenses/ewdb/LICENSE" ] && [ -s "$TOOLS/licenses/ewdb/NOTICE" ]; then
+  echo "reusing tools: ewdbd"
+else
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   -v "$TOOLS":/out golang:1.26-alpine sh -euc '
   EWDB_COMMIT=d093294b176ad017a7ba5c80c083cffb27cb39b9
   EWDB_SHA256=b1e07f213af638f3b87eceae20958e3f4f005d8c4233b9d9a58afafce3489966
   cd /tmp
-  wget -q -O "ewdb-$EWDB_COMMIT.tar.gz" \
-    "https://github.com/BrandonKowalski/ewdb/archive/$EWDB_COMMIT.tar.gz"
+  for i in 1 2 3 4 5; do wget -q -O "ewdb-$EWDB_COMMIT.tar.gz" "https://github.com/BrandonKowalski/ewdb/archive/$EWDB_COMMIT.tar.gz" && break; sleep 5; done
   echo "$EWDB_SHA256  ewdb-$EWDB_COMMIT.tar.gz" | sha256sum -c -
   tar xf "ewdb-$EWDB_COMMIT.tar.gz"
   cd "ewdb-$EWDB_COMMIT"
@@ -226,10 +251,14 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
   cp LICENSE NOTICE /out/licenses/ewdb/
   chmod 755 /out/ewdbd
 '
+fi
 
 # avahi-daemon: fully static (musl), without D-Bus. Runtime configuration limits
 # publishing to the WiFi hostname/address records; no static service definitions
 # are shipped. Build just libdaemon's library: its legacy tests need glibc headers.
+if [ -x "$TOOLS/avahi-daemon" ] && [ -s "$TOOLS/licenses/libdaemon/LICENSE" ] && [ -s "$TOOLS/licenses/avahi/LICENSE" ]; then
+  echo "reusing tools: avahi-daemon"
+else
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   -v "$TOOLS":/out alpine:3.20 sh -euc '
   apk add -q build-base pkgconf \
@@ -238,7 +267,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   LIBDAEMON_VERSION=0.14
   LIBDAEMON_SHA256=fd23eb5f6f986dcc7e708307355ba3289abe03cc381fc47a80bca4a50aa6b834
   cd /tmp
-  wget -q "https://0pointer.de/lennart/projects/libdaemon/libdaemon-$LIBDAEMON_VERSION.tar.gz"
+  for i in 1 2 3 4 5; do wget -q -O "libdaemon-$LIBDAEMON_VERSION.tar.gz" "https://0pointer.de/lennart/projects/libdaemon/libdaemon-$LIBDAEMON_VERSION.tar.gz" && break; sleep 5; done
   echo "$LIBDAEMON_SHA256  libdaemon-$LIBDAEMON_VERSION.tar.gz" | sha256sum -c -
   tar xf "libdaemon-$LIBDAEMON_VERSION.tar.gz"
   cd "libdaemon-$LIBDAEMON_VERSION"
@@ -253,7 +282,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   AVAHI_VERSION=0.8
   AVAHI_SHA256=060309d7a333d38d951bc27598c677af1796934dbd98e1024e7ad8de798fedda
   cd /tmp
-  wget -q "https://github.com/lathiat/avahi/releases/download/v$AVAHI_VERSION/avahi-$AVAHI_VERSION.tar.gz"
+  for i in 1 2 3 4 5; do wget -q -O "avahi-$AVAHI_VERSION.tar.gz" "https://github.com/lathiat/avahi/releases/download/v$AVAHI_VERSION/avahi-$AVAHI_VERSION.tar.gz" && break; sleep 5; done
   echo "$AVAHI_SHA256  avahi-$AVAHI_VERSION.tar.gz" | sha256sum -c -
   tar xf "avahi-$AVAHI_VERSION.tar.gz"
   cd "avahi-$AVAHI_VERSION"
@@ -280,6 +309,7 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   cp LICENSE /out/licenses/avahi/LICENSE
   chmod 755 /out/avahi-daemon
 '
+fi
 
 file "$TOOLS/busybox" "$TOOLS/bash" "$TOOLS/dropbearmulti" "$TOOLS/curl" \
   "$TOOLS/fbsplash" "$TOOLS/baseos-control-center" "$TOOLS/gptgrow" "$TOOLS/gptslot" "$TOOLS/sftp-server" \
