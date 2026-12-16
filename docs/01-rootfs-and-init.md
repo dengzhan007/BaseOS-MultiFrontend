@@ -9,9 +9,15 @@ directory. See [the `/usr/lib` image](#the-usrlib-image).
 
 `build-rootfs.sh` combines:
 
-- Static BusyBox and tools that `build-tools.sh` builds: Dropbear, SFTP server,
-  curl with CA certificates, adb, Avahi, `fbsplash`, `gptgrow`, `gptslot`,
-  `axp-off` and `charger-wait`.
+- Static BusyBox and tools that `build-tools.sh` builds: GNU Bash (`/bin/bash`,
+  while `/bin/sh` stays BusyBox `ash`), Dropbear, SFTP server, curl with CA
+  certificates, `ewdbd` (adb), Avahi, `fbsplash`, `gptgrow`, `gptslot`,
+  `axp-off`, `charger-wait`, `boot-clock`, `native-health`, `baseos-regs`,
+  `baseos-udevd`, `baseos-refresh-calibrate`, and `e2fsck`.
+- Custom kernel modules (`h700_speaker_amp.ko`, `h700_rumble_pwm.ko`,
+  `h700_panel_refresh.ko`, `h700_late_usb.ko`, `h700_late_sdc1.ko`, plus
+  `snd-usb-audio.ko` and helpers for models whose stock kernel omits USB audio)
+  and the PanVK Vulkan driver.
 - Vendor userspace that `manifest/harvest.list` selects: glibc, Mali/EGL/GLES,
   ALSA, wireless services, Bluetooth/BlueALSA/D-Bus, timezone data and modules.
 - ARMHF compatibility libraries and loader, including stock fbdev Mali and
@@ -27,17 +33,22 @@ restore.
 
 The rootfs build checks the AArch64 dependency closure and the ARMHF
 loader/libc that `rtk_hciattach` requires. Other ARMHF applications still need
-their own compatibility validation. Shipping `libudev` does not provide a udev
-daemon. The build strips debug data from the GPU module with ABI checks, and
-keeps ARMHF libraries as harvested. See
-[boot performance](09-boot-profiling.md).
+their own compatibility validation. `baseos-udevd` populates `/run/udev/data`
+for input `event*`/`js*` devices and rebroadcasts `libudev` multicast hotplug
+events (group 2) without shipping `systemd-udevd`. `rcS` links `/dev/fd` to
+`/proc/self/fd` and `build-rootfs.sh` marks `libc.so.6` executable for
+PortMaster compatibility. The build strips debug data from the GPU module with
+ABI checks, and keeps ARMHF libraries as harvested. See
+[boot performance](09-boot-profiling.md) and
+[runtime panel refresh rate](14-panel-refresh-rate.md).
 
 ## 2. Runtime layout
 
 | Path | Purpose |
 | --- | --- |
-| `/data` | Persistent p6 state: SSH keys, Bluetooth, entropy, time preferences and update state |
+| `/data` | Persistent p6 state: SSH keys, Bluetooth, entropy, time preferences, update state, and writable cache (`/data/cache`, auto-pruned at boot if `<24 MiB` free) |
 | `/usr/lib` | Read-only squashfs image of the libraries, kernel modules and firmware |
+| `/mnt/boot` | Empty mount point for tools that mount the p2 `boot-resource` partition, such as NextUI `Bootlogo.pak` |
 | `/mnt/sdcard` | Active frontend card: usable TF2 p1, otherwise TF1 p7 |
 | `/mnt/SDCARD` | Compatibility symlink to `/mnt/sdcard` |
 | `/mnt/system` | Temporary read-only TF1 mount for configuration and update discovery when needed |
@@ -103,19 +114,21 @@ getty. It invokes `rcK` on shutdown.
 `rcS` runs these steps in order:
 
 1. Mount kernel interfaces. Give `/dev/input` the modification time 1, which
-   SDL's gamepad scan needs when there is no udev; see
+   SDL's gamepad scan needs when SDL runs without `libudev`; see
    [boot files](12-kernel-gzip.md#a-side-effect-on-devinput). If the kernel
    mounted `/` read-only and recorded ext4 errors exist, run `e2fsck -y` and
-   leave `/` read-only. Mount the `/usr/lib` image. Mount the tmpfs filesystems.
-   Apply SP Super Standby where supported. Mount `debugfs` for the HDMI
-   display-control and MENU GPIO interfaces.
+   leave `/` read-only. Mount the `/usr/lib` image. Link `/dev/fd`, `/dev/stdin`,
+   `/dev/stdout` and `/dev/stderr` into `/proc/self/fd`. Mount the tmpfs
+   filesystems. Apply SP Super Standby where supported. Mount `debugfs` for the
+   HDMI display-control and MENU GPIO interfaces.
 2. Handle charger-origin startup before ordinary initialization; see
    [charger-only boot](11-charger-only-boot.md).
-3. Start Mali in the background. Mount `/data`, accept the native boot
-   (`native-health --accept`), then load `h700_late_usb.ko` in the background to
-   start the USB host controllers held back by the
-   [boot files](12-kernel-gzip.md). Check the system-update trial only when
-   `/data/update/state` exists.
+3. Start Mali in the background. Mount `/data` (pruning `/data/cache/*` if
+   fewer than 24 MiB remain free), accept the native boot
+   (`native-health --accept`), then start `h700_late_usb.ko`,
+   `h700_rumble_pwm.ko`, `h700_panel_refresh.ko`, `baseos-udevd`, and (where
+   shipped) the USB audio modules in the background. Check the system-update
+   trial only when `/data/update/state` exists.
 4. Restore `/run/localtime` inline from `/data/timezone` (deferring `baseos-ntp`
    by 2 s when enabled), restore entropy, and read the RTC as UTC with
    `hwclock -u -s`. On targets with Wi-Fi or Bluetooth, start radio
@@ -131,21 +144,27 @@ getty. It invokes `rcK` on shutdown.
    that charger handling kept. Select USB-storage mode before mounting
    frontend storage.
 7. For normal startup, mount usable TF2 p1 or fall back to TF1 p7. Apply
-   `baseos.conf` from TF1, then run `baseos-update apply` only if a `*.bosupd`
-   file is present. When TF1 was mounted only for its settings, unmount it in
-   the background, because the unmount takes about 60 ms. Storage mode uses
-   configuration defaults and skips card access and update application.
+   `baseos.conf` from TF1, run `baseos-update apply` only if a `*.bosupd` file
+   is present, sync per-unit wake memory settings (`native-health --sync-wake-dram`),
+   and start the speaker-amp repair and optional startup sound. When TF1 was
+   mounted only for its settings, unmount it in the background, because the
+   unmount takes about 60 ms. Storage mode uses configuration defaults and skips
+   card access, update application, audio repair and startup sound.
 8. Start SSH/SFTP and USB adb through `/etc/init.d/dev` in the background after
    a 2 s delay so they do not contend with the frontend's first frame.
 
-Services that need a network do not block frontend startup. There is no udev
-or mdev; devtmpfs provides device nodes. Bluetooth starts D-Bus on demand.
+Services that need a network do not block frontend startup. `devtmpfs` provides
+device nodes, and `baseos-udevd` populates `/run/udev/data` for input devices
+and rebroadcasts `libudev` hotplug events without shipping `systemd-udevd`.
+Bluetooth starts D-Bus on demand.
 
 ## 4. Frontend session
 
-`frontend-session` confirms an update trial when the session starts, even if no
-frontend is installed. In USB-storage mode it waits for the gadget result,
-displays the storage status and keeps the frontend stopped.
+`frontend-session` runs any pending boot-file or fast-loader migration
+(`baseos-boot-migrate`) before confirming an update trial, and confirms the
+trial when the session starts even if no frontend is installed. In USB-storage
+mode it skips migration, waits for the gadget result, displays the storage
+status and keeps the frontend stopped.
 
 Normal sessions retry card mounting and run pending `MinUI.zip`/`*.pakz`
 installers. They then use the first of these entry points found on the card:
@@ -209,7 +228,31 @@ panel rotation, version and build. The `dmenu.bin` model-string stub supports
 frontends that detect hardware through the vendor path. `devices.json` holds
 the device profiles.
 
-## 6. Logs
+## 6. Frontend PortMaster OS contract
+
+BaseOS keeps its rootfs minimal and leaves PortMaster's userspace stack
+(Python, GNU utilities, SDL2 add-ons, game libraries) to the frontend or its
+PortMaster runtime so frontends stay portable across hardware platforms and
+BaseOS OTA images stay small and fast. BaseOS guarantees the OS-level
+primitives that a frontend-owned runtime cannot cleanly fake from a FAT card:
+
+- **`baseos-udevd`**: event-driven input udev daemon populating
+  `/run/udev/data/c13:*` for `event*`/`js*` devices and rebroadcasting
+  `libudev` netlink group-2 hotplug events (`gptokeyb`, USB/BT controllers).
+- **`/bin/bash` + `/dev/fd`**: static GNU Bash 5.2 (`/bin/sh` stays BusyBox)
+  and `/dev/fd` (+ `stdin`/`stdout`/`stderr`) links for `>(...)` process
+  substitution.
+- **Executable `libc.so.6`**: `/lib/aarch64-linux-gnu/libc.so.6` is mode `0755`
+  for glibc version probing on read-only `/`.
+- **Hardware GPU & ARMHF ABI**: 64-bit and 32-bit Mali/EGL/GLES, the ARMHF
+  loader (`/lib/ld-linux-armhf.so.3`) and `lib32/libSDL2-2.0.so.0`, plus
+  `libmali.so.1 -> libmali.so.0` and `lib32/lib{EGL,GLESv2,mali}.so`.
+- **Writable cache & mount primitives**: writable `/root/.cache -> /data/cache`
+  (`XDG_CACHE_HOME=/data/cache`), plus BusyBox `unshare -m` and the vendor
+  kernel's `overlayfs`, `squashfs` (zlib/lz4/lzo/xz), `loop`, `uinput`,
+  `devtmpfs`, and `COMPAT` (ARMHF) support for isolated per-port runtimes.
+
+## 7. Logs
 
 BaseOS boot, session, installer, update and adb diagnostics append to
 `baseos-boot.log` at the root of the active frontend card. Until the card

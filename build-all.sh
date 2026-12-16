@@ -40,6 +40,7 @@ done
 # Same staleness rule as build-stockmod.sh: existence alone cannot see a source
 # edit, and a stale binary beside fresh overlay scripts fails only on a device.
 if [ ! -x "$HERE/work/tools/busybox" ] \
+  || [ ! -x "$HERE/work/tools/bash" ] \
   || [ ! -x "$HERE/work/tools/dropbearmulti" ] \
   || [ ! -x "$HERE/work/tools/curl" ] \
   || [ ! -x "$HERE/work/tools/fbsplash" ] \
@@ -47,13 +48,16 @@ if [ ! -x "$HERE/work/tools/busybox" ] \
   || [ ! -x "$HERE/work/tools/gptgrow" ] \
   || [ ! -x "$HERE/work/tools/gptslot" ] \
   || [ ! -x "$HERE/work/tools/sftp-server" ] \
-  || [ ! -x "$HERE/work/tools/adbd" ] \
+  || [ ! -x "$HERE/work/tools/ewdbd" ] \
   || [ ! -x "$HERE/work/tools/avahi-daemon" ] \
   || [ ! -x "$HERE/work/tools/boot-clock" ] \
   || [ ! -x "$HERE/work/tools/baseos-regs" ] \
   || [ ! -x "$HERE/work/tools/baseos-boot-anim" ] \
   || [ ! -x "$HERE/work/tools/baseos-led" ] \
+  || [ ! -x "$HERE/work/tools/baseos-udevd" ] \
+  || [ ! -x "$HERE/work/tools/baseos-refresh-calibrate" ] \
   || [ ! -x "$HERE/work/tools/e2fsck" ] \
+  || [ ! -d "$HERE/work/tools/licenses" ] \
   || ! "$HERE/tools/tools-stamp.sh" | cmp -s - "$HERE/work/tools/.stamp"; then
   "$HERE/build-tools.sh"
 else

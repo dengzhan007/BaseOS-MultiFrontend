@@ -1,6 +1,6 @@
 # BaseOS-MultiFrontend
 
-**BaseOS-MultiFrontend** 是面向 **Anbernic H700 全系列 11 款掌机** 的轻量、极速多前端系统底座，基于上游 [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS)（`v1.6.0-pre`）增强而来。它在保留原生极速启动与最小化 BusyBox 架构的同时，提供零修改多前端管理、多 Profile 隔离、60fps GBA BIOS 开机动画、独立三灯控制接口与全机型统一发布。
+**BaseOS-MultiFrontend** 是面向 **Anbernic H700 全系列 11 款掌机** 的轻量、极速多前端系统底座，基于上游 [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS)（`v1.6.0`）增强而来。它在保留原生极速启动与最小化 BusyBox 架构的同时，提供零修改多前端管理、多 Profile 隔离、60fps GBA BIOS 开机动画、独立三灯控制接口与全机型统一发布。
 
 > BaseOS-MultiFrontend is a fast, minimal BusyBox-based OS for all **11 Anbernic H700 handhelds**, built on top of [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS) with a multi-frontend control center, zero-patch path mapping, a 60fps GBA BIOS boot animation player, an independent 3-LED control CLI (`baseos-led`), and boot/shutdown reliability improvements.
 
@@ -16,7 +16,7 @@
 - **图形控制中心与诊断**：开机按住 **L1 或 R1** 进入多前端选择器，支持一键切换默认前端、重命名/删除 Profile 与程序包、中/英文切换、全按键与摇杆测试及 USB 存储入口。
 - **60fps 开机动画与背光同步（`baseos-boot-anim`）**：native loader 早期压黑背光并由 `baseos-boot-anim` 在第 0 帧前统一亮屏，支持双缓冲 VSync 60fps 渲染、ALSA 音频同步、SBMK 原生遮罩、`lcd3x` / `grid` / `scanlines` 着色器及 `fast_resume_only` 模式。
 - **独立三灯控制接口（`/usr/sbin/baseos-led`）**：向前端作者与脚本开放电源绿灯（`work`）、低电量红灯（`lowpwr`）与 AXP2202 橙色充电灯（`chg`）三路独立控制，三灯均支持 `on` / `off` / `blink-slow` / `blink-fast` / `breathe` / `auto` / `status`（绿灯与红灯支持自定义呼吸/闪烁周期 `period_ms` 且可并发驱动），详阅 [LED 控制文档](docs/BASEOS-MULTIFRONTEND-GUIDE.md#6-led-指示灯控制接口baseos-led)。
-- **极速启动与安全关机**：融合上游 v1.6.0-pre 原生快启，支持 512ms 充电模式长按开机、首帧前 `/data` 只读挂载、首帧后 2s 宽限期延迟后台服务（SSH/ADB/Wi-Fi）及关机前安全卸载分区，并完整保留 **Mesa PanVK Vulkan** 驱动支持。
+- **极速启动与安全关机**：融合上游 v1.6.0 正式版原生快启（含每机 DRAM DQ 位延迟训练缓存、USB 音频全机型支持、软件 PWM 震动、`ewdb` 调试桥、无黑屏直通重启/关机、PortMaster 基础契约 `baseos-udevd`/GNU Bash 5.2/`/data/cache` 与实验性在线刷新率调节），支持 512ms 充电模式长按开机、首帧前 `/data` 只读挂载、首帧后 2s 宽限期延迟后台服务（SSH/ADB/Wi-Fi）及关机前安全卸载分区，并完整保留 **Mesa PanVK Vulkan** 驱动支持。
 
 ![BaseOS startup time across releases](assets/boot-times.svg)
 
@@ -105,3 +105,7 @@ headphone_pop_fix=false
 ## 致谢 / Credits
 
 本项目基于 [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS) 构建，保留并适配了原厂 H700 启动链、内核、硬件驱动与社区前端生态（[NextUI](https://nextui.loveretro.games)、[Slot](https://slot-cfw.fyi)、[LUCKLUCK-SLOT](https://github.com/RetroGame66/LUCKLUCK-SLOT)、[spruceOS](https://spruceui.github.io)）。
+
+## License
+
+BaseOS 本体基于 MIT 协议发布，详见 [LICENSE](LICENSE)。系统镜像中打包的第三方组件沿用其各自原始协议，详见 [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md)。

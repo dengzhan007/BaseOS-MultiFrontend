@@ -2,6 +2,7 @@
 # Build/fetch the static aarch64 tools for the base OS rootfs:
 #   work/tools/busybox        (Alpine busybox-static: init, ash, mount, insmod,
 #                              udhcpc, hwclock, getty, poweroff, vi, top, ...)
+#   work/tools/bash           (static GNU Bash 5.2 for #!/bin/bash scripts)
 #   work/tools/dropbearmulti  (static dropbear + dropbearkey + dbclient + scp)
 #   work/tools/curl           (static HTTPS client used by RetroAchievements)
 #   work/tools/ca-certificates.crt (TLS trust store)
@@ -12,10 +13,12 @@
 #   work/tools/boot-clock     (H700 hardware-counter boot-stage timing)
 #   work/tools/native-health  (native boot health acceptance)
 #   work/tools/baseos-regs    (read-only register view for baseos-diag)
+#   work/tools/baseos-udevd   (minimal static input udev daemon + hotplug)
+#   work/tools/baseos-refresh-calibrate (interactive panel Hz binary-search calibrator)
 #   work/tools/axp-off        (cut power at the PMIC; rcK's last step)
 #   work/tools/sftp-server    (OpenSSH sftp subsystem child for dropbear)
 #   work/tools/e2fsck         (root filesystem repair, run only when flagged)
-#   work/tools/adbd           (Android adb daemon, USB-only, static)
+#   work/tools/ewdbd          (e-waste debug bridge adb daemon, USB-only, static)
 #   work/tools/avahi-daemon   (mDNS responder for <hostname>.local, static)
 # Must use --platform linux/arm64 so the produced binaries are aarch64 for the
 # handheld (native on Apple Silicon; QEMU on Intel hosts).
@@ -26,41 +29,60 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/tools/docker-platform.sh"
 TOOLS="$HERE/work/tools"
 mkdir -p "$TOOLS"
-# Do not let an obsolete reconnect helper linger in a reused tools directory.
-rm -f "$TOOLS/usb-gadget-watch"
+# Do not let obsolete helpers or binaries linger in a reused tools directory.
+rm -f "$TOOLS/usb-gadget-watch" "$TOOLS/adbd"
+rm -rf "$TOOLS/licenses"
+mkdir -p "$TOOLS/licenses"
 
-if [ -x "$TOOLS/busybox" ] && [ -x "$TOOLS/dropbearmulti" ]; then
-  echo "reusing tools: busybox dropbearmulti"
-else
-docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out baseos-alpine-cn:3.20 sh -euc '
+docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out alpine:3.20 sh -euc '
   apk add -q busybox-static
   cp /bin/busybox.static /out/busybox
 
   apk add -q build-base zlib-dev zlib-static curl
   cd /tmp
-  curl -fsSLO --retry 3 --retry-delay 2 --retry-connrefused https://matt.ucc.asn.au/dropbear/releases/dropbear-2024.85.tar.bz2
+  curl -fsSLO https://matt.ucc.asn.au/dropbear/releases/dropbear-2024.85.tar.bz2
   tar xf dropbear-2024.85.tar.bz2
   cd dropbear-2024.85
   ./configure --enable-static --disable-lastlog --disable-wtmp >/dev/null
   make -j"$(nproc)" PROGRAMS="dropbear dropbearkey dbclient scp" MULTI=1 >/dev/null
   cp dropbearmulti /out/dropbearmulti
+  mkdir -p /out/licenses/dropbear
+  cp LICENSE /out/licenses/dropbear/LICENSE
   chmod 755 /out/busybox /out/dropbearmulti
 '
-fi
+
+# bash: static GNU Bash 5.2 so hardcoded #!/bin/bash scripts (such as
+# PortMaster ports and frontend helpers) work directly on read-only / without
+# overlayfs hacks; /bin/sh remains BusyBox ash for all BaseOS scripts.
+docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out alpine:3.20 sh -euc '
+  apk add -q build-base ca-certificates tar gzip
+  BASH_VERSION=5.2.37
+  BASH_SHA256=9599b22ecd1d5787ad7d3b7bf0c59f312b3396d1e281175dd1f8a4014da621ff
+  cd /tmp
+  wget -q "https://ftp.gnu.org/gnu/bash/bash-$BASH_VERSION.tar.gz"
+  echo "$BASH_SHA256  bash-$BASH_VERSION.tar.gz" | sha256sum -c -
+  tar xf "bash-$BASH_VERSION.tar.gz"
+  cd "bash-$BASH_VERSION"
+  ./configure --without-bash-malloc --disable-nls --enable-static-link \
+    CFLAGS="-O2" LDFLAGS="-static" >/dev/null
+  make -j"$(nproc)" >/dev/null
+  strip bash
+  cp bash /out/bash
+  mkdir -p /out/licenses/bash
+  cp COPYING /out/licenses/bash/COPYING
+  chmod 755 /out/bash
+'
 
 # curl: NextUI's HTTP layer invokes the CLI for RetroAchievements. Build it in
 # a clean container so it cannot inherit configure state from another tool.
 # The pinned static binary carries no StockMod or frontend ABI dependency.
-if [ -f "$TOOLS/ca-certificates.crt" ] && [ -x "$TOOLS/curl" ]; then
-  echo "reusing tools: ca-certificates.crt curl"
-else
-docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out baseos-alpine-cn:3.20 sh -euc '
+docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out alpine:3.20 sh -euc '
   apk add -q build-base ca-certificates tar xz perl \
     openssl-dev openssl-libs-static zlib-dev zlib-static
   CURL_VERSION=8.21.0
   CURL_SHA256=aa1b66a70eace83dc624508745646c08ae561de512ab403adffb93ac87fc72e6
   cd /tmp
-  wget -q -t 3 -T 60 "https://curl.se/download/curl-$CURL_VERSION.tar.xz"
+  wget -q "https://curl.se/download/curl-$CURL_VERSION.tar.xz"
   echo "$CURL_SHA256  curl-$CURL_VERSION.tar.xz" | sha256sum -c -
   tar xf "curl-$CURL_VERSION.tar.xz"
   cd "curl-$CURL_VERSION"
@@ -74,24 +96,21 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out ba
   make -j"$(nproc)" LDFLAGS=-all-static >/dev/null
   strip src/curl
   cp src/curl /out/curl
+  mkdir -p /out/licenses/curl
+  cp COPYING /out/licenses/curl/COPYING
   cp /etc/ssl/certs/ca-certificates.crt /out/ca-certificates.crt
   chmod 755 /out/curl
 '
-fi
 
 # fbsplash: framebuffer boot splash (Lexend wordmark via freetype).
-if [ -x "$TOOLS/fbsplash" ]; then
-  echo "reusing tools: fbsplash"
-else
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
-  -v "$TOOLS":/out -v "$HERE/src":/src:ro baseos-alpine-cn:3.20 sh -euc '
+  -v "$TOOLS":/out -v "$HERE/src":/src:ro alpine:3.20 sh -euc '
   apk add -q build-base linux-headers pkgconf \
     freetype-dev freetype-static zlib-static libpng-static bzip2-static brotli-static
   gcc -static -O2 $(pkg-config --cflags freetype2) -o /out/fbsplash /src/fbsplash.c \
     $(pkg-config --static --libs freetype2)
   strip /out/fbsplash
 '
-fi
 
 # baseos-control-center: interactive H700 framebuffer selector/diagnostics UI.
 # Like fbsplash it renders directly to fb0; H700 kernels do not provide fbcon.
@@ -113,25 +132,18 @@ fi
 # fill the card on first boot (see tools/gptgrow.c).
 # gptslot: A/B root-slot arithmetic — derives the slot geometry from the GPT
 # and flips partition 5 between the two halves (see tools/gptslot.c).
-if [ -x "$TOOLS/gptgrow" ] && [ -x "$TOOLS/gptslot" ]; then
-  echo "reusing tools: gptgrow gptslot"
-else
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
-  -v "$TOOLS":/out -v "$HERE/tools":/src:ro baseos-alpine-cn:3.20 sh -euc '
+  -v "$TOOLS":/out -v "$HERE/tools":/src:ro alpine:3.20 sh -euc '
   apk add -q build-base linux-headers
   gcc -static -O2 -o /out/gptgrow /src/gptgrow.c
   strip /out/gptgrow
   gcc -static -O2 -I/src -o /out/gptslot /src/gptslot.c
   strip /out/gptslot
 '
-fi
 
 # Early boot helpers: PMIC shutdown, charger input, timing and native acceptance.
-if [ -x "$TOOLS/axp-off" ] && [ -x "$TOOLS/baseos-boot-anim" ] && [ -x "$TOOLS/baseos-led" ] && [ -x "$TOOLS/baseos-regs" ] && [ -x "$TOOLS/boot-clock" ] && [ -x "$TOOLS/charger-wait" ] && [ -x "$TOOLS/native-health" ]; then
-  echo "reusing tools: axp-off baseos-boot-anim baseos-led baseos-regs boot-clock charger-wait native-health"
-else
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
-  -v "$TOOLS":/out -v "$HERE/src":/src:ro baseos-alpine-cn:3.20 sh -euc '
+  -v "$TOOLS":/out -v "$HERE/src":/src:ro alpine:3.20 sh -euc '
   apk add -q build-base linux-headers
   gcc -static -O2 -Wall -Wextra -o /out/axp-off /src/axp-off.c
   gcc -static -O2 -Wall -Wextra -o /out/charger-wait /src/charger-wait.c
@@ -140,23 +152,21 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /out/baseos-regs /src/baseos-regs.c
   gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /out/baseos-boot-anim /src/baseos-boot-anim.c
   gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /out/baseos-led /src/baseos-led.c
-  strip /out/axp-off /out/charger-wait /out/boot-clock /out/native-health /out/baseos-regs /out/baseos-boot-anim /out/baseos-led
+  gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /out/baseos-udevd /src/baseos-udevd.c
+  gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /out/baseos-refresh-calibrate /src/baseos-refresh-calibrate.c
+  strip /out/axp-off /out/charger-wait /out/boot-clock /out/native-health /out/baseos-regs /out/baseos-boot-anim /out/baseos-led /out/baseos-udevd /out/baseos-refresh-calibrate
 '
-fi
 
 # e2fsck: the vendor initramfs used to check the root filesystem on every boot.
 # BaseOS boots without it, so rcS runs this checker itself, and only when the
 # filesystem carries recorded errors. Built alone and static; nothing else from
 # e2fsprogs ships.
-if [ -x "$TOOLS/e2fsck" ]; then
-  echo "reusing tools: e2fsck"
-else
-docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out baseos-alpine-cn:3.20 sh -euc '
+docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out alpine:3.20 sh -euc '
   apk add -q build-base linux-headers ca-certificates tar xz
   E2FS_VERSION=1.47.2
   E2FS_SHA256=08242e64ca0e8194d9c1caad49762b19209a06318199b63ce74ae4ef2d74e63c
   cd /tmp
-  wget -q -t 3 -T 60 "https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v$E2FS_VERSION/e2fsprogs-$E2FS_VERSION.tar.xz"
+  wget -q "https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v$E2FS_VERSION/e2fsprogs-$E2FS_VERSION.tar.xz"
   echo "$E2FS_SHA256  e2fsprogs-$E2FS_VERSION.tar.xz" | sha256sum -c -
   tar xf "e2fsprogs-$E2FS_VERSION.tar.xz"
   cd "e2fsprogs-$E2FS_VERSION"
@@ -167,23 +177,21 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out ba
   make -j"$(nproc)" -C e2fsck e2fsck >/dev/null 2>&1
   strip e2fsck/e2fsck
   cp e2fsck/e2fsck /out/e2fsck
+  mkdir -p /out/licenses/e2fsprogs
+  cp NOTICE /out/licenses/e2fsprogs/NOTICE
   chmod 755 /out/e2fsck
 '
-fi
 
 # sftp-server: dropbear 2024.85 ships the sftp subsystem execing
 # SFTPSERVER_PATH=/usr/libexec/sftp-server, so the transport (owned by dropbear)
 # hands each sftp session to this OpenSSH helper. It needs no crypto of its own,
 # so build it without OpenSSL and without zlib for a small static binary.
-if [ -x "$TOOLS/sftp-server" ]; then
-  echo "reusing tools: sftp-server"
-else
-docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out baseos-alpine-cn:3.20 sh -euc '
+docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out alpine:3.20 sh -euc '
   apk add -q build-base linux-headers ca-certificates zlib-dev zlib-static
   OPENSSH_VERSION=10.4p1
   OPENSSH_SHA256=ef6026dd2aea8d56059638d5d3262902c892ceba9f88395835e0d06d3fb63238
   cd /tmp
-  wget -q -t 3 -T 60 "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-$OPENSSH_VERSION.tar.gz"
+  wget -q "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-$OPENSSH_VERSION.tar.gz"
   echo "$OPENSSH_SHA256  openssh-$OPENSSH_VERSION.tar.gz" | sha256sum -c -
   tar xf "openssh-$OPENSSH_VERSION.tar.gz"
   cd "openssh-$OPENSSH_VERSION"
@@ -191,65 +199,46 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" -v "$TOOLS":/out ba
   make sftp-server >/dev/null
   strip sftp-server
   cp sftp-server /out/sftp-server
+  mkdir -p /out/licenses/openssh
+  cp LICENCE /out/licenses/openssh/LICENCE
   chmod 755 /out/sftp-server
 '
-fi
 
-# adbd: Android adb daemon (android-tools 4.2.2+git20130218). Built static for
-# musl, out-of-tree via the Debian adbd makefile, exactly as Buildroot drives it
-# in package/android-tools/android-tools.mk: unpack the Debian packaging into the
-# source tree, apply the Debian quilt series, then apply the Buildroot patch
-# series plus the BaseOS-local patches (see src/adbd-patches). The result serves
-# adb over USB FunctionFS only (no network listener) and stays root.
-if [ -x "$TOOLS/adbd" ]; then
-  echo "reusing tools: adbd"
-else
-docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
-  -v "$TOOLS":/out -v "$HERE/src/adbd-patches":/patches:ro baseos-alpine-cn:3.20 sh -euc '
-  apk add -q build-base linux-headers pkgconf ca-certificates tar xz patch \
-    openssl-dev openssl-libs-static zlib-dev zlib-static bsd-compat-headers
-  AT_VER=4.2.2+git20130218
-  SITE=https://launchpad.net/ubuntu/+archive/primary/+files
-  ORIG_SHA256=9bfba987e1351b12aa983787b9ae4424ab752e9e646d8e93771538dc1e5d932f
-  DEB_SHA256=73c3078de3e44d8a3cadf7a360863c63155d9d558c2f0933cf38ad901a3f5998
+# ewdbd: e-waste debug bridge (BrandonKowalski/ewdb). Drop-in replacement for
+# adbd speaking current adb protocol (shell v2, exec, sync, forward/reverse)
+# over USB FunctionFS only (no network listener), plus bundled tools (getprop,
+# logcat, input, screencap, bugreportz). Pure Go, static, zero libc dependency;
+# built from a pinned commit archive using its vendored modules (GOPROXY=off).
+docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
+  -v "$TOOLS":/out golang:1.26-alpine sh -euc '
+  EWDB_COMMIT=d093294b176ad017a7ba5c80c083cffb27cb39b9
+  EWDB_SHA256=b1e07f213af638f3b87eceae20958e3f4f005d8c4233b9d9a58afafce3489966
   cd /tmp
-  wget -q -t 3 -T 60 "$SITE/android-tools_$AT_VER.orig.tar.xz"
-  wget -q -t 3 -T 60 "$SITE/android-tools_$AT_VER-3ubuntu41.debian.tar.gz"
-  echo "$ORIG_SHA256  android-tools_$AT_VER.orig.tar.xz" | sha256sum -c -
-  echo "$DEB_SHA256  android-tools_$AT_VER-3ubuntu41.debian.tar.gz" | sha256sum -c -
-  tar xf "android-tools_$AT_VER.orig.tar.xz"
-  cd android-tools
-  tar xf "/tmp/android-tools_$AT_VER-3ubuntu41.debian.tar.gz"
-  while read -r p; do [ -z "$p" ] && continue
-    patch -g0 -p1 -E -i "debian/patches/$p" >/dev/null
-  done < debian/patches/series
-  for p in /patches/0*.patch; do patch -g0 -p1 -E -i "$p" >/dev/null; done
-  # musl carries crypt() in libc, so drop the -lcrypt the makefile assumes; link
-  # libcrypto statically. Build noise (upstream -Wall warnings) is suppressed.
-  mkdir -p build-adbd
-  make SRCDIR="$PWD" -C build-adbd -f "$PWD/debian/makefiles/adbd.mk" \
-    CC=gcc LDFLAGS=-static LIBS="-lc -lpthread -lz -lcrypto" >/dev/null 2>&1
-  strip build-adbd/adbd
-  cp build-adbd/adbd /out/adbd
-  chmod 755 /out/adbd
+  wget -q -O "ewdb-$EWDB_COMMIT.tar.gz" \
+    "https://github.com/BrandonKowalski/ewdb/archive/$EWDB_COMMIT.tar.gz"
+  echo "$EWDB_SHA256  ewdb-$EWDB_COMMIT.tar.gz" | sha256sum -c -
+  tar xf "ewdb-$EWDB_COMMIT.tar.gz"
+  cd "ewdb-$EWDB_COMMIT"
+  GOPROXY=off CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
+    go build -mod=vendor -trimpath -buildvcs=false -ldflags="-s -w -buildid=" \
+      -o /out/ewdbd ./cmd/ewdbd
+  mkdir -p /out/licenses/ewdb
+  cp LICENSE NOTICE /out/licenses/ewdb/
+  chmod 755 /out/ewdbd
 '
-fi
 
 # avahi-daemon: fully static (musl), without D-Bus. Runtime configuration limits
 # publishing to the WiFi hostname/address records; no static service definitions
 # are shipped. Build just libdaemon's library: its legacy tests need glibc headers.
-if [ -x "$TOOLS/avahi-daemon" ]; then
-  echo "reusing tools: avahi-daemon"
-else
 docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
-  -v "$TOOLS":/out baseos-alpine-cn:3.20 sh -euc '
+  -v "$TOOLS":/out alpine:3.20 sh -euc '
   apk add -q build-base pkgconf \
     expat-dev expat-static libevent-dev libevent-static linux-headers
 
   LIBDAEMON_VERSION=0.14
   LIBDAEMON_SHA256=fd23eb5f6f986dcc7e708307355ba3289abe03cc381fc47a80bca4a50aa6b834
   cd /tmp
-  wget -q -t 3 -T 60 "https://0pointer.de/lennart/projects/libdaemon/libdaemon-$LIBDAEMON_VERSION.tar.gz"
+  wget -q "https://0pointer.de/lennart/projects/libdaemon/libdaemon-$LIBDAEMON_VERSION.tar.gz"
   echo "$LIBDAEMON_SHA256  libdaemon-$LIBDAEMON_VERSION.tar.gz" | sha256sum -c -
   tar xf "libdaemon-$LIBDAEMON_VERSION.tar.gz"
   cd "libdaemon-$LIBDAEMON_VERSION"
@@ -258,11 +247,13 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
     --disable-shared --enable-static --prefix=/usr >/dev/null
   make -C libdaemon -j"$(nproc)" >/dev/null
   make -C libdaemon install >/dev/null
+  mkdir -p /out/licenses/libdaemon
+  cp LICENSE /out/licenses/libdaemon/LICENSE
 
   AVAHI_VERSION=0.8
   AVAHI_SHA256=060309d7a333d38d951bc27598c677af1796934dbd98e1024e7ad8de798fedda
   cd /tmp
-  wget -q -t 3 -T 60 "https://github.com/lathiat/avahi/releases/download/v$AVAHI_VERSION/avahi-$AVAHI_VERSION.tar.gz"
+  wget -q "https://github.com/lathiat/avahi/releases/download/v$AVAHI_VERSION/avahi-$AVAHI_VERSION.tar.gz"
   echo "$AVAHI_SHA256  avahi-$AVAHI_VERSION.tar.gz" | sha256sum -c -
   tar xf "avahi-$AVAHI_VERSION.tar.gz"
   cd "avahi-$AVAHI_VERSION"
@@ -285,13 +276,14 @@ docker run --rm --platform "$BASEOS_DOCKER_PLATFORM_AARCH64" \
   make -C avahi-daemon LDFLAGS=-all-static avahi-daemon >/dev/null
   strip avahi-daemon/avahi-daemon
   cp avahi-daemon/avahi-daemon /out/avahi-daemon
+  mkdir -p /out/licenses/avahi
+  cp LICENSE /out/licenses/avahi/LICENSE
   chmod 755 /out/avahi-daemon
 '
-fi
 
-file "$TOOLS/busybox" "$TOOLS/dropbearmulti" "$TOOLS/curl" \
+file "$TOOLS/busybox" "$TOOLS/bash" "$TOOLS/dropbearmulti" "$TOOLS/curl" \
   "$TOOLS/fbsplash" "$TOOLS/baseos-control-center" "$TOOLS/gptgrow" "$TOOLS/gptslot" "$TOOLS/sftp-server" \
-  "$TOOLS/adbd" "$TOOLS/axp-off" "$TOOLS/avahi-daemon" 2>/dev/null || true
+  "$TOOLS/ewdbd" "$TOOLS/axp-off" "$TOOLS/avahi-daemon" 2>/dev/null || true
 [ -x "$TOOLS/baseos-control-center" ] || { echo "baseos-control-center build did not produce an executable" >&2; exit 1; }
 file "$TOOLS/baseos-control-center" | grep -q "statically linked" \
   || { echo "baseos-control-center build is not static" >&2; exit 1; }
@@ -301,6 +293,15 @@ file "$TOOLS/baseos-control-center" | grep -q "statically linked" \
 [ -x "$TOOLS/native-health" ] || { echo "native-health build did not produce an executable" >&2; exit 1; }
 file "$TOOLS/native-health" | grep -q "statically linked" \
   || { echo "native-health build is not static" >&2; exit 1; }
+[ -x "$TOOLS/baseos-udevd" ] || { echo "baseos-udevd build did not produce an executable" >&2; exit 1; }
+file "$TOOLS/baseos-udevd" | grep -q "statically linked" \
+  || { echo "baseos-udevd build is not static" >&2; exit 1; }
+[ -x "$TOOLS/baseos-refresh-calibrate" ] || { echo "baseos-refresh-calibrate build did not produce an executable" >&2; exit 1; }
+file "$TOOLS/baseos-refresh-calibrate" | grep -q "statically linked" \
+  || { echo "baseos-refresh-calibrate build is not static" >&2; exit 1; }
+[ -x "$TOOLS/bash" ] || { echo "bash build did not produce an executable" >&2; exit 1; }
+file "$TOOLS/bash" | grep -q "statically linked" \
+  || { echo "bash build is not static" >&2; exit 1; }
 [ -x "$TOOLS/curl" ] || { echo "curl build did not produce an executable" >&2; exit 1; }
 file "$TOOLS/curl" | grep -q "statically linked" \
   || { echo "curl build is not static" >&2; exit 1; }
@@ -309,12 +310,28 @@ file "$TOOLS/curl" | grep -q "statically linked" \
 [ -x "$TOOLS/sftp-server" ] || { echo "sftp-server build did not produce an executable" >&2; exit 1; }
 file "$TOOLS/sftp-server" | grep -q "statically linked" \
   || { echo "sftp-server build is not static" >&2; exit 1; }
-[ -x "$TOOLS/adbd" ] || { echo "adbd build did not produce an executable" >&2; exit 1; }
-file "$TOOLS/adbd" | grep -q "statically linked" \
-  || { echo "adbd build is not static" >&2; exit 1; }
+[ -x "$TOOLS/ewdbd" ] || { echo "ewdbd build did not produce an executable" >&2; exit 1; }
+file "$TOOLS/ewdbd" | grep -q "statically linked" \
+  || { echo "ewdbd build is not static" >&2; exit 1; }
+file "$TOOLS/ewdbd" | grep -qi "aarch64" \
+  || { echo "ewdbd build is not aarch64" >&2; exit 1; }
 [ -x "$TOOLS/avahi-daemon" ] || { echo "avahi-daemon build did not produce an executable" >&2; exit 1; }
 file "$TOOLS/avahi-daemon" | grep -q "statically linked" \
   || { echo "avahi-daemon build is not static" >&2; exit 1; }
+
+for lic in \
+  dropbear/LICENSE \
+  bash/COPYING \
+  curl/COPYING \
+  e2fsprogs/NOTICE \
+  openssh/LICENCE \
+  ewdb/LICENSE \
+  ewdb/NOTICE \
+  libdaemon/LICENSE \
+  avahi/LICENSE; do
+  [ -s "$TOOLS/licenses/$lic" ] \
+    || { echo "missing tool license $TOOLS/licenses/$lic" >&2; exit 1; }
+done
 
 # Record the sources these binaries came from so the build scripts can tell a
 # reusable work/tools from a stale one.
