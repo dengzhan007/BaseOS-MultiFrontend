@@ -1,15 +1,18 @@
 #!/bin/sh
 # H700 gpio-keys does not expose reliable EVIOCGKEY state at cold boot.
-# L1 (GPIO 10) and R1 (GPIO 12) are active-low; either key requests the selector.
+# By default, L1 or R1 (active-low GPIO keys) requests the frontend selector;
+# users may override this via `selector_key=...` in baseos.conf (surfaced in
+# /run/baseos.conf by baseos-config).
 #
 # rcS mounts debugfs early, but gpiolib creates /sys/kernel/debug/gpio and the
 # gpio-keys driver claims its lines only later in boot. A single read can happen
 # before either exists and miss a key that is actually held. Wait, with a hard
-# bound, for the file to be readable and for the L1/R1 line to be published,
-# then sample the level once. On a normal boot both are already present, so the
-# first pass succeeds and no extra sleep is incurred.
+# bound, for the file to be readable and for gpio-keys to publish its lines,
+# then sample the configured active-low level(s) once. On a normal boot both are
+# already present, so the first pass succeeds and no extra sleep is incurred.
 
 GPIO="${BASEOS_GPIO_DEBUG:-/sys/kernel/debug/gpio}"
+CONFIG="${BASEOS_FRONTEND_CONFIG:-/run/baseos.conf}"
 
 # Poll cadence and bound. At most TRIES-1 = 20 sleeps of 0.05 s = 1.00 s of
 # extra delay, and only on the abnormal path where the GPIO state has not
@@ -21,10 +24,59 @@ GPIO="${BASEOS_GPIO_DEBUG:-/sys/kernel/debug/gpio}"
 INTERVAL="${BASEOS_GPIO_WAIT_INTERVAL:-0.05}"
 TRIES="${BASEOS_GPIO_WAIT_TRIES:-21}"
 
-# A line is "present" once gpiolib publishes it, regardless of its level.
+SELECTOR_KEYS="L1,R1"
+if [ -r "$CONFIG" ]; then
+	while IFS= read -r cfg_line || [ -n "$cfg_line" ]; do
+		case "$cfg_line" in
+			selector_key=*)
+				cfg_val=${cfg_line#selector_key=}
+				[ -n "$cfg_val" ] && SELECTOR_KEYS=$cfg_val
+				;;
+		esac
+	done < "$CONFIG"
+fi
+
+# Build a single case-insensitive ERE matching the configured active-low
+# DT-labelled GPIO Key line(s). MENU is excluded because boot-menu-held owns it.
+PATTERN=
+rest=$SELECTOR_KEYS
+while [ -n "$rest" ]; do
+	case "$rest" in
+		*,*) token=${rest%%,*}; rest=${rest#*,} ;;
+		*)   token=$rest; rest= ;;
+	esac
+	KEY_LABEL=
+	case "$token" in
+		L1) KEY_LABEL='L1' ;;
+		R1) KEY_LABEL='R1' ;;
+		L2) KEY_LABEL='L2' ;;
+		R2) KEY_LABEL='R2' ;;
+		A) KEY_LABEL='a' ;;
+		B) KEY_LABEL='b' ;;
+		X) KEY_LABEL='x' ;;
+		Y) KEY_LABEL='y' ;;
+		SELECT) KEY_LABEL='select' ;;
+		START) KEY_LABEL='start' ;;
+		UP) KEY_LABEL='Up' ;;
+		DOWN) KEY_LABEL='Down' ;;
+		LEFT) KEY_LABEL='left' ;;
+		RIGHT) KEY_LABEL='right' ;;
+		VOL_UP) KEY_LABEL='Vol up' ;;
+		VOL_DOWN) KEY_LABEL='vol down' ;;
+	esac
+	if [ -n "$KEY_LABEL" ]; then
+		PATTERN="${PATTERN:+$PATTERN|}[|]GPIO Key ${KEY_LABEL}[[:space:]]*[)][[:space:]]+in[[:space:]]+lo([[:space:]]|\$)"
+	fi
+done
+if [ -z "$PATTERN" ]; then
+	PATTERN='[|]GPIO Key L1[[:space:]]*[)][[:space:]]+in[[:space:]]+lo([[:space:]]|$)|[|]GPIO Key R1[[:space:]]*[)][[:space:]]+in[[:space:]]+lo([[:space:]]|$)'
+fi
+
+# Wait until gpiolib publishes any GPIO Key line (confirming gpio-keys has
+# probed), rather than waiting specifically for the configured key label so a
+# key absent on another H700 model never stalls normal boot for 1 second.
 lines_present() {
-	grep -Eq 'gpio-10.*[|]GPIO Key L1[[:space:]]*[)]|gpio-12.*[|]GPIO Key R1[[:space:]]*[)]' \
-		"$GPIO" 2>/dev/null
+	grep -Eiq '[|]GPIO Key [[:alnum:] _-]+[[:space:]]*[)]' "$GPIO" 2>/dev/null
 }
 
 n=0
@@ -41,6 +93,5 @@ done
 [ -r "$GPIO" ] || exit 1
 lines_present || exit 1
 
-# Lines are present: read the current level once, after the wait.
-grep -Eq 'gpio-10.*[|]GPIO Key L1[[:space:]]*[)][[:space:]]+in[[:space:]]+lo([[:space:]]|$)' "$GPIO" 2>/dev/null ||
-grep -Eq 'gpio-12.*[|]GPIO Key R1[[:space:]]*[)][[:space:]]+in[[:space:]]+lo([[:space:]]|$)' "$GPIO" 2>/dev/null
+# Lines are present: sample the configured key level(s) once, after the wait.
+grep -Eiq "$PATTERN" "$GPIO" 2>/dev/null
