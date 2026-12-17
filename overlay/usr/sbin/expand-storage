@@ -50,6 +50,8 @@ mkdir -p "$dst"
 if mount -t vfat -o rw "$CARD" "$dst" 2>/dev/null; then
 	[ -f "$README" ] && cp "$README" "$dst/README.txt"
 	[ -f /usr/share/baseos/baseos.conf ] && cp /usr/share/baseos/baseos.conf "$dst/baseos.conf"
+	mkdir -p "$dst/Frontends" "$dst/Games" "$dst/Saves" "$dst/Bios" \
+		"$dst/Cheats" "$dst/Overlays" "$dst/Shaders" 2>/dev/null || :
 	sync
 	umount "$dst" 2>/dev/null
 fi

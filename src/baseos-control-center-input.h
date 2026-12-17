@@ -2,6 +2,7 @@
 #define BASEOS_CONTROL_CENTER_INPUT_H
 
 #include <linux/input.h>
+#include <stddef.h>
 
 typedef struct {
     int hat_x;
@@ -36,6 +37,54 @@ static inline int baseos_is_button_test_exit_chord(int select_down, int start_do
 static inline int baseos_is_start_key(int code)
 {
     return code == BTN_TR || code == BTN_START;
+}
+
+/* Map a normalized UI key code to the canonical selector_key token stored in
+ * baseos.conf. Returns NULL for reserved keys (MENU, which is owned by
+ * boot-menu-held for USB storage mode) or non-GPIO inputs (analog sticks). */
+static inline const char *baseos_key_to_selector_token(int key, int h700_layout)
+{
+    if (key == BTN_TL2 || key == BTN_MODE) return NULL;
+    if (h700_layout) {
+        switch (key) {
+        case BTN_WEST: return "L1";
+        case BTN_Z: return "R1";
+        case BTN_SELECT: return "L2";
+        case BTN_START: return "R2";
+        case BTN_TL: return "SELECT";
+        case BTN_TR: return "START";
+        case BTN_SOUTH: return "A";
+        case BTN_EAST: return "B";
+        case BTN_NORTH: return "X";
+        case BTN_C: return "Y";
+        case KEY_UP: case BTN_DPAD_UP: return "UP";
+        case KEY_DOWN: case BTN_DPAD_DOWN: return "DOWN";
+        case KEY_LEFT: case BTN_DPAD_LEFT: return "LEFT";
+        case KEY_RIGHT: case BTN_DPAD_RIGHT: return "RIGHT";
+        case KEY_VOLUMEUP: return "VOL_UP";
+        case KEY_VOLUMEDOWN: return "VOL_DOWN";
+        default: return NULL;
+        }
+    }
+    switch (key) {
+    case BTN_TL: return "L1";
+    case BTN_TR: return "R1";
+    case BTN_Z: return "R1";
+    case BTN_TR2: return "R2";
+    case BTN_SELECT: return "SELECT";
+    case BTN_START: return "START";
+    case BTN_SOUTH: return "A";
+    case BTN_EAST: return "B";
+    case BTN_WEST: return "X";
+    case BTN_NORTH: return "Y";
+    case KEY_UP: case BTN_DPAD_UP: return "UP";
+    case KEY_DOWN: case BTN_DPAD_DOWN: return "DOWN";
+    case KEY_LEFT: case BTN_DPAD_LEFT: return "LEFT";
+    case KEY_RIGHT: case BTN_DPAD_RIGHT: return "RIGHT";
+    case KEY_VOLUMEUP: return "VOL_UP";
+    case KEY_VOLUMEDOWN: return "VOL_DOWN";
+    default: return NULL;
+    }
 }
 
 /*

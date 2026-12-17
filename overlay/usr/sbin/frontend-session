@@ -112,13 +112,88 @@ if [ -s /run/usb-storage-device ]; then
 		sleep 1
 		storage_wait=$((storage_wait + 1))
 	done
+	usb_storage_ready=0
 	if [ -e /run/usb-storage-ready ]; then
-		important_splash -1 "USB STORAGE READY: UNPLUG WHEN IDLE"
+		usb_storage_ready=1
+		important_splash -1 "USB STORAGE: UNPLUG OR HOLD START TO REBOOT"
 	else
 		log "USB storage gadget did not become ready"
-		important_splash -1 "USB STORAGE FAILED: POWER OFF"
+		important_splash -1 "USB STORAGE FAILED: HOLD START TO REBOOT"
 	fi
-	while :; do sleep 3600; done
+	usb_sys="${BASEOS_SYS_ROOT:-/sys}"
+	usb_gpio="${BASEOS_GPIO_FILE:-/sys/kernel/debug/gpio}"
+	usb_reboot="${BASEOS_REBOOT:-/usr/sbin/baseos-reboot}"
+	usb_udc_seen=0
+	usb_vbus_seen=0
+	usb_unplug_ticks=0
+	start_hold_ticks=0
+	while :; do
+		if [ -r "$usb_gpio" ] \
+			&& grep -Eiq '\|GPIO Key Start[[:space:]]*\)[^)]*in[[:space:]]+lo' "$usb_gpio" 2>/dev/null; then
+			start_hold_ticks=$((start_hold_ticks + 1))
+			if [ "$start_hold_ticks" -ge 6 ]; then
+				log "USB storage mode exit requested by START hold — rebooting"
+				important_splash -1 "EXITING USB STORAGE: REBOOTING"
+				exec "$usb_reboot"
+			fi
+		else
+			start_hold_ticks=0
+		fi
+
+		if [ "$usb_storage_ready" -eq 1 ]; then
+			udc_configured=0
+			udc_not_attached=0
+			for udc_state_file in "$usb_sys"/class/udc/*/state; do
+				[ -r "$udc_state_file" ] || continue
+				udc_state=
+				IFS= read -r udc_state < "$udc_state_file" 2>/dev/null || udc_state=
+				case "$udc_state" in
+					configured) udc_configured=1 ;;
+					"not attached") udc_not_attached=1 ;;
+				esac
+			done
+			[ "$udc_configured" -eq 1 ] && usb_udc_seen=1
+
+			vbus_any=0
+			vbus_online=0
+			for vbus_file in "$usb_sys"/class/power_supply/*usb*/online; do
+				[ -r "$vbus_file" ] || continue
+				vbus_any=1
+				vbus_val=
+				IFS= read -r vbus_val < "$vbus_file" 2>/dev/null || vbus_val=
+				[ "$vbus_val" = 1 ] && vbus_online=1
+			done
+			[ "$vbus_online" -eq 1 ] && usb_vbus_seen=1
+
+			unplugged=0
+			if [ "$usb_udc_seen" -eq 1 ] && [ "$udc_configured" -eq 0 ]; then
+				gadget_udc="$usb_sys/kernel/config/usb_gadget/g1/UDC"
+				if [ "$udc_not_attached" -eq 1 ]; then
+					unplugged=1
+				elif [ -r "$gadget_udc" ]; then
+					gadget_bound=
+					IFS= read -r gadget_bound < "$gadget_udc" 2>/dev/null || gadget_bound=
+					[ -n "$gadget_bound" ] || unplugged=1
+				fi
+			fi
+			if [ "$usb_vbus_seen" -eq 1 ] && [ "$vbus_any" -eq 1 ] && [ "$vbus_online" -eq 0 ]; then
+				unplugged=1
+			fi
+
+			if [ "$unplugged" -eq 1 ]; then
+				usb_unplug_ticks=$((usb_unplug_ticks + 1))
+				if [ "$usb_unplug_ticks" -ge 2 ]; then
+					log "USB cable unplugged — exiting USB storage mode and rebooting"
+					important_splash -1 "EXITING USB STORAGE: REBOOTING"
+					exec "$usb_reboot"
+				fi
+			else
+				usb_unplug_ticks=0
+			fi
+		fi
+
+		sleep 0.25 2>/dev/null || sleep 1
+	done
 fi
 
 # The card should already be mounted by rcS; retry here covers slow cards
@@ -141,18 +216,20 @@ while ! mountpoint -q "$SD" 2>/dev/null; do
 	n=$((n + 1))
 done
 
-# Create the standard frontend package root only after the user-data volume is
-# mounted. Never create it in the temporary root filesystem or a maintenance
-# boot where the USB host owns the card.
+# Create the standard frontend package root and shared asset roots only after
+# the user-data volume is mounted. Never create them in the temporary root
+# filesystem or a maintenance boot where the USB host owns the card.
 if mountpoint -q "$SD" 2>/dev/null; then
-  FRONTEND_ROOT="$SD/Frontends"
-  if [ -d "$FRONTEND_ROOT" ] && [ ! -L "$FRONTEND_ROOT" ]; then
-    :
-  elif [ ! -e "$FRONTEND_ROOT" ] && [ ! -L "$FRONTEND_ROOT" ]; then
-    mkdir -p "$FRONTEND_ROOT" || log "could not create frontend directory: $FRONTEND_ROOT"
-  else
-    log "refusing non-directory or symlinked frontend path: $FRONTEND_ROOT"
-  fi
+  for card_dir in Frontends Games Saves Bios Cheats Overlays Shaders; do
+    card_path="$SD/$card_dir"
+    if [ -d "$card_path" ] && [ ! -L "$card_path" ]; then
+      continue
+    elif [ ! -e "$card_path" ] && [ ! -L "$card_path" ]; then
+      mkdir -p "$card_path" || log "could not create card directory: $card_path"
+    else
+      log "refusing non-directory or symlinked card path: $card_path"
+    fi
+  done
 fi
 
 # Optional BaseOS-owned installer hook. Frontend names and vendor-specific

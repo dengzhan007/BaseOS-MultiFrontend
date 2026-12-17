@@ -41,7 +41,7 @@ check_runtime() {
 	[ "$(cat "$TMP/run/hostname")" = "$1" ] || fail "runtime hostname: $1"
 	printf '127.0.0.1 localhost %s\n::1 localhost\n' "$1" > "$TMP/want"
 	cmp -s "$TMP/want" "$TMP/run/hosts" || fail "runtime hosts: $1"
-	printf 'hostname=%s\nmdns=%s\nheadphone_pop_fix=%s\nfrontend_id=%s\n' "$1" "$2" "${3:-false}" "${4:-auto}" > "$TMP/want"
+	printf 'hostname=%s\nmdns=%s\nheadphone_pop_fix=%s\nfrontend_id=%s\nselector_key=%s\n' "$1" "$2" "${3:-false}" "${4:-auto}" "${5:-L1,R1}" > "$TMP/want"
 	cmp -s "$TMP/want" "$TMP/run/baseos.conf" || fail "effective settings: $1/$2"
 	[ "$(grep '^hostname ' "$TMP/events")" = "hostname $1" ] \
 		|| fail "hostname must be applied exactly once"
@@ -116,6 +116,30 @@ check_runtime Keep-Me false false slot-h700--640-native
 sh "$HERE/overlay/usr/sbin/baseos-config-save" frontend_id "slot-h700--profile-two"
 grep -qx 'frontend_id=slot-h700--profile-two' "$TMP/config" || fail "frontend_id was not saved to TF1 config"
 grep -qx 'extra=preserve' "$TMP/config" || fail "saving frontend_id discarded unrelated settings"
+
+# selector_key accepts valid GPIO key tokens (1-4 comma-separated), rejects
+# MENU and malformed values, and persists via baseos-config-save.
+printf 'hostname=Keep-Me\nmdns=false\nselector_key=L2\n' > "$TMP/config"
+apply "$TMP/config"
+check_runtime Keep-Me false false auto L2
+printf 'selector_key=SELECT,START,VOL_UP\n' > "$TMP/config"
+apply "$TMP/config"
+check_runtime rg34xxsp true false auto SELECT,START,VOL_UP
+for invalid_key in '' 'MENU' 'L1,MENU' 'l1' 'L1,' ',R1' 'L1,,R1' 'A,B,X,Y,L1' 'L1 R1' '$(touch config-executed)'; do
+	printf 'selector_key=L2\nselector_key=%s\n' "$invalid_key" > "$TMP/config"
+	(cd "$TMP"; apply "$TMP/config")
+	check_runtime rg34xxsp true false auto L1,R1
+done
+[ ! -e "$TMP/config-executed" ] || fail "selector_key executed shell code"
+printf 'hostname=Keep-Me\nextra=preserve\n' > "$TMP/config"
+apply "$TMP/config"
+sh "$HERE/overlay/usr/sbin/baseos-config-save" selector_key "Y"
+grep -qx 'selector_key=Y' "$TMP/config" || fail "selector_key was not saved to TF1 config"
+grep -qx 'selector_key=Y' "$TMP/run/baseos.conf" || fail "selector_key was not synced to /run/baseos.conf"
+grep -qx 'extra=preserve' "$TMP/config" || fail "saving selector_key discarded unrelated settings"
+if sh "$HERE/overlay/usr/sbin/baseos-config-save" selector_key "MENU" 2>/dev/null; then
+	fail "baseos-config-save accepted reserved MENU key"
+fi
 
 # When the settings source was the temporary TF1 mount, remember the partition
 # instead of the mountpoint: rcS unmounts /mnt/system before frontend startup.
@@ -304,6 +328,9 @@ config="$(line_of '/usr/sbin/baseos-config "$BASEOS_CONFIG"')"
 audio="$(line_of '/usr/sbin/h700-speaker-amp-load >')"
 services="$(line_of '/etc/init.d/dev')"
 [ "$config" -lt "$audio" ] && [ "$audio" -lt "$services" ] || fail "audio configuration order"
+selector="$(line_of '/usr/sbin/boot-selector-held')"
+boot_anim="$(line_of '/usr/sbin/baseos-boot-anim "$BOOT_ANIM_DIR"')"
+[ "$config" -lt "$selector" ] && [ "$selector" -lt "$boot_anim" ] || fail "selector hotkey configuration order"
 [ "$charger" -lt "$storage" ] && [ "$storage" -lt "$config" ] && [ "$config" -lt "$services" ] \
 	|| fail "boot ordering"
 [ "$(grep -c '/usr/sbin/baseos-config "$BASEOS_CONFIG"' "$RCS")" -eq 1 ] || fail "multiple config applications"

@@ -34,17 +34,23 @@ L1_HI=' gpio-10  (                    |GPIO Key L1         ) in  hi    '
 L1_LO=' gpio-10  (                    |GPIO Key L1         ) in  lo    '
 R1_HI=' gpio-12  (                    |GPIO Key R1         ) in  hi    '
 R1_LO=' gpio-12  (                    |GPIO Key R1         ) in  lo    '
+L2_LO=' gpio-11  (                    |GPIO Key L2         ) in  lo    '
+L2_HI=' gpio-11  (                    |GPIO Key L2         ) in  hi    '
+Y_LO=' gpio-20  (                    |GPIO Key y          ) in  lo    '
+VOLUP_LO=' gpio-30  (                    |GPIO Key Vol up     ) in  lo    '
+MENU_LO=' gpio-131 (                    |GPIO Key Menu       ) in  lo    '
 OTHER=' gpio-207 (                    |wlan_hostwake       ) in  lo    '
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-# run CASE TRIES [APPEAR_AFTER] [CONTENT_FILE]
+# run CASE TRIES [APPEAR_AFTER] [CONTENT_FILE] [CONFIG_FILE]
 # State files live under $TMP/gpio-<CASE> and $TMP/count-<CASE>.
 run() {
 	case_id=$1
 	tries=$2
 	appear_after=${3:-}
 	content=${4:-}
+	config=${5:-$TMP/no-config}
 	count="$TMP/count-$case_id"
 	gpio="$TMP/gpio-$case_id"
 	env PATH="$BIN:$PATH" \
@@ -53,6 +59,7 @@ run() {
 		STUB_CONTENT="$content" \
 		GPIO="$gpio" \
 		BASEOS_GPIO_DEBUG="$gpio" \
+		BASEOS_FRONTEND_CONFIG="$config" \
 		BASEOS_GPIO_WAIT_TRIES="$tries" \
 		BASEOS_GPIO_WAIT_INTERVAL=0.01 \
 		sh "$SCRIPT"
@@ -77,9 +84,9 @@ expect_held both 20
 printf '%s\n' "$HEADER" "$L1_HI" "$R1_HI" > "$TMP/gpio-released"
 expect_not_held released 5
 
-# --- 5. Wrong GPIO number / lookalike label ----------------------------------
-printf '%s\n' "$HEADER" ' gpio-99  (                    |GPIO Key L1         ) in  lo' \
-	' gpio-131 (                    |GPIO Key Menu       ) in  lo' > "$TMP/gpio-wrong"
+# --- 5. Lookalike label / reserved MENU key ----------------------------------
+printf '%s\n' "$HEADER" ' gpio-99  (                    |GPIO Key L1 LED     ) in  lo' \
+	"$MENU_LO" > "$TMP/gpio-wrong"
 expect_not_held wrong 5
 
 # --- 6. Full real-device dump with an unrelated active-low line ---------------
@@ -89,7 +96,7 @@ expect_not_held realmix 5
 # --- 7. GPIO file never exists ------------------------------------------------
 expect_not_held nofile 5
 
-# --- 8. GPIO file exists but L1/R1 lines never appear -------------------------
+# --- 8. GPIO file exists but GPIO Key lines never appear ----------------------
 printf '%s\n' "$HEADER" "$OTHER" > "$TMP/gpio-nolines"
 expect_not_held nolines 5
 
@@ -114,7 +121,36 @@ echo "ok: timeout -> bounded after $sleeps sleeps"
 [ ! -s "$TMP/count-l1" ] || fail "L1 pressed should not sleep"
 echo "ok: normal held path -> zero extra sleeps"
 
-# --- 13. Packaging contract: the script must reach the image executable ------
+# --- 13. Custom selector_key (single key, case-insensitive, multi-word) -------
+printf 'selector_key=L2\n' > "$TMP/cfg-l2"
+printf '%s\n' "$HEADER" "$L1_LO" "$L2_HI" > "$TMP/gpio-custom-miss"
+expect_not_held custom-miss 5 '' '' "$TMP/cfg-l2"
+printf '%s\n' "$HEADER" "$L1_HI" "$L2_LO" > "$TMP/gpio-custom-hit"
+expect_held custom-hit 5 '' '' "$TMP/cfg-l2"
+
+printf 'selector_key=Y\n' > "$TMP/cfg-y"
+printf '%s\n' "$HEADER" "$L1_HI" "$Y_LO" > "$TMP/gpio-custom-y"
+expect_held custom-y 5 '' '' "$TMP/cfg-y"
+
+printf 'selector_key=VOL_UP\n' > "$TMP/cfg-volup"
+printf '%s\n' "$HEADER" "$L1_HI" "$VOLUP_LO" > "$TMP/gpio-custom-volup"
+expect_held custom-volup 5 '' '' "$TMP/cfg-volup"
+
+# --- 14. Missing configured key on ready gpio-keys incurs zero sleeps ---------
+printf 'selector_key=VOL_UP\n' > "$TMP/cfg-missing-key"
+printf '%s\n' "$HEADER" "$L1_HI" "$R1_HI" > "$TMP/gpio-missing-key"
+expect_not_held missing-key 10 '' '' "$TMP/cfg-missing-key"
+[ ! -s "$TMP/count-missing-key" ] || fail "missing configured key should not stall boot"
+echo "ok: missing configured key -> zero extra sleeps"
+
+# --- 15. Reserved MENU in config falls back to default L1/R1 ------------------
+printf 'selector_key=MENU\n' > "$TMP/cfg-menu"
+printf '%s\n' "$HEADER" "$L1_HI" "$MENU_LO" > "$TMP/gpio-menu-ignored"
+expect_not_held menu-ignored 5 '' '' "$TMP/cfg-menu"
+printf '%s\n' "$HEADER" "$L1_LO" "$MENU_LO" > "$TMP/gpio-menu-fallback"
+expect_held menu-fallback 5 '' '' "$TMP/cfg-menu"
+
+# --- 16. Packaging contract: the script must reach the image executable ------
 # rcS guards the call with `[ -x /usr/sbin/boot-selector-held ]`. A 100644 blob
 # or a missing chmod in build-rootfs.sh makes that guard silently false: the
 # key detection never runs and the selector can never open. Assert all three
