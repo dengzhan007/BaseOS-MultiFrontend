@@ -107,6 +107,9 @@ grep -qx -- '--important 45 EXPANDING STORAGE' /tmp/splash.log
 grep -qx -- '-F 32 -n BASEOS /dev/mmcblk0p7' /tmp/mkfs.log
 cmp /usr/share/baseos/card-readme.txt /tmp/.cardnew/README.txt
 cmp /usr/share/baseos/baseos.conf /tmp/.cardnew/baseos.conf
+for d in Frontends Games Saves Bios Cheats Overlays Shaders; do
+	[ -d "/tmp/.cardnew/$d" ]
+done
 check_gptgrow_output "$QUEUE"
 grep -qx 'mkfs stdout' "$QUEUE"
 grep -qx 'mkfs stderr' "$QUEUE"
