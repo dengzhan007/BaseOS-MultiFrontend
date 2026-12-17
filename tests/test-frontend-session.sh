@@ -267,7 +267,7 @@ printf ' gpio-360 (|GPIO Key Start      ) in  lo\n' > /tmp/fake-gpio
 BASEOS_SYS_ROOT=/tmp/fake-sys BASEOS_GPIO_FILE=/tmp/fake-gpio BASEOS_REBOOT=/tmp/fake-reboot run_session
 [ "$status" -eq 0 ] || fail "USB storage START hold exit returned $status"
 [ "$(cat /tmp/reboot.log)" = rebooted ] || fail "START hold did not invoke reboot"
-grep -qx -- '--important -1 USB STORAGE: UNPLUG OR HOLD START' /tmp/splash.log || fail "missing USB storage prompt"
+grep -qx -- '--important -1 USB STORAGE: UNPLUG OR HOLD START TO REBOOT' /tmp/splash.log || fail "missing USB storage prompt"
 grep -qx -- '--important -1 EXITING USB STORAGE: REBOOTING' /tmp/splash.log || fail "missing USB storage reboot splash"
 [ "$(grep -c '^0.25$' /tmp/sleep.log)" -eq 5 ] || fail "START hold did not require 6 polls"
 echo "ok: USB storage mode exits and reboots on START hold"
