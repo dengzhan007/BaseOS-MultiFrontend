@@ -43,6 +43,11 @@ elif [ "$1" = 0.01 ] && [ -f /tmp/gpu-ready-after ]; then
   if [ "$(wc -l < /tmp/sleep.log)" -ge "$(cat /tmp/gpu-ready-after)" ]; then
     : > /dev/mali0
   fi
+elif [ "$1" = 0.25 ] && [ -f /tmp/usb-unplug-after ]; then
+  if [ "$(wc -l < /tmp/sleep.log)" -ge "$(cat /tmp/usb-unplug-after)" ]; then
+    printf 'not attached\n' > /tmp/fake-sys/class/udc/usbc0/state
+    printf '0\n' > /tmp/fake-sys/class/power_supply/axp2202-usb/online
+  fi
 fi
 exit 0
 EOF
@@ -246,6 +251,42 @@ XDG_CACHE_HOME=/mnt/sdcard/.cache MESA_SHADER_CACHE_MAX_SIZE=64M run_session
 grep -qx 'XDG_CACHE_HOME=/mnt/sdcard/.cache' /tmp/frontend-env.log || fail "XDG_CACHE_HOME override not preserved"
 grep -qx 'MESA_SHADER_CACHE_MAX_SIZE=64M' /tmp/frontend-env.log || fail "MESA_SHADER_CACHE_MAX_SIZE override not preserved"
 echo "ok: frontend-session preserves caller-supplied cache env overrides"
+
+# USB storage mode exits and reboots on START long-press (~1.5s) with splash prompt.
+reset_card
+rm -rf /tmp/fake-sys /tmp/fake-gpio /tmp/usb-unplug-after /tmp/reboot.log
+cat > /tmp/fake-reboot <<'EOF'
+#!/bin/sh
+echo rebooted > /tmp/reboot.log
+exit 0
+EOF
+chmod 755 /tmp/fake-reboot
+printf '/dev/mmcblk1\n' > /run/usb-storage-device
+: > /run/usb-storage-ready
+printf ' gpio-360 (|GPIO Key Start      ) in  lo\n' > /tmp/fake-gpio
+BASEOS_SYS_ROOT=/tmp/fake-sys BASEOS_GPIO_FILE=/tmp/fake-gpio BASEOS_REBOOT=/tmp/fake-reboot run_session
+[ "$status" -eq 0 ] || fail "USB storage START hold exit returned $status"
+[ "$(cat /tmp/reboot.log)" = rebooted ] || fail "START hold did not invoke reboot"
+grep -qx -- '--important -1 USB STORAGE: UNPLUG OR HOLD START' /tmp/splash.log || fail "missing USB storage prompt"
+grep -qx -- '--important -1 EXITING USB STORAGE: REBOOTING' /tmp/splash.log || fail "missing USB storage reboot splash"
+[ "$(grep -c '^0.25$' /tmp/sleep.log)" -eq 5 ] || fail "START hold did not require 6 polls"
+echo "ok: USB storage mode exits and reboots on START hold"
+
+# USB storage mode exits and reboots after cable unplug (only after seeing host connected).
+reset_card
+rm -rf /tmp/fake-sys /tmp/fake-gpio /tmp/usb-unplug-after /tmp/reboot.log
+mkdir -p /tmp/fake-sys/class/udc/usbc0 /tmp/fake-sys/class/power_supply/axp2202-usb
+printf 'configured\n' > /tmp/fake-sys/class/udc/usbc0/state
+printf '1\n' > /tmp/fake-sys/class/power_supply/axp2202-usb/online
+printf ' gpio-360 (|GPIO Key Start      ) in  hi\n' > /tmp/fake-gpio
+printf '/dev/mmcblk1\n' > /run/usb-storage-device
+: > /run/usb-storage-ready
+echo 2 > /tmp/usb-unplug-after
+BASEOS_SYS_ROOT=/tmp/fake-sys BASEOS_GPIO_FILE=/tmp/fake-gpio BASEOS_REBOOT=/tmp/fake-reboot run_session
+[ "$status" -eq 0 ] || fail "USB storage unplug exit returned $status"
+[ "$(cat /tmp/reboot.log)" = rebooted ] || fail "USB unplug did not invoke reboot"
+grep -qx -- '--important -1 EXITING USB STORAGE: REBOOTING' /tmp/splash.log || fail "missing reboot splash on unplug"
+echo "ok: USB storage mode exits and reboots on USB cable unplug"
 
 echo "frontend session tests passed"
 TEST
