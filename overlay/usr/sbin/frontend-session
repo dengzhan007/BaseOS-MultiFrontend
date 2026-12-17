@@ -115,10 +115,10 @@ if [ -s /run/usb-storage-device ]; then
 	usb_storage_ready=0
 	if [ -e /run/usb-storage-ready ]; then
 		usb_storage_ready=1
-		important_splash -1 "USB STORAGE: UNPLUG OR HOLD START"
+		important_splash -1 "USB STORAGE: UNPLUG OR HOLD START TO REBOOT"
 	else
 		log "USB storage gadget did not become ready"
-		important_splash -1 "USB STORAGE FAILED: HOLD START"
+		important_splash -1 "USB STORAGE FAILED: HOLD START TO REBOOT"
 	fi
 	usb_sys="${BASEOS_SYS_ROOT:-/sys}"
 	usb_gpio="${BASEOS_GPIO_FILE:-/sys/kernel/debug/gpio}"
