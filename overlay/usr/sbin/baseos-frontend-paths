@@ -147,6 +147,148 @@ seed_shared_cores() {
   done
   has_core_files "$ssc_shared"
 }
+
+copy_tree_missing() {
+  ctm_src=$1 ctm_dst=$2
+  [ -d "$ctm_src" ] && [ ! -L "$ctm_src" ] || return 0
+  [ ! -L "$ctm_dst" ] || return 1
+  mkdir -p "$ctm_dst" || return 1
+  for ctm_item in "$ctm_src"/* "$ctm_src"/.[!.]* "$ctm_src"/..?*; do
+    [ -e "$ctm_item" ] || [ -L "$ctm_item" ] || continue
+    [ ! -L "$ctm_item" ] || continue
+    ctm_name=${ctm_item##*/}
+    [ "$ctm_name" != .keep ] || continue
+    ctm_target=$ctm_dst/$ctm_name
+    if [ -d "$ctm_item" ]; then
+      copy_tree_missing "$ctm_item" "$ctm_target" || return 1
+    elif [ -f "$ctm_item" ]; then
+      [ ! -e "$ctm_target" ] && [ ! -L "$ctm_target" ] || continue
+      ctm_tmp=$ctm_dst/.$ctm_name.baseos-tmp
+      [ ! -L "$ctm_tmp" ] || continue
+      rm -f -- "$ctm_tmp"
+      if cp -p "$ctm_item" "$ctm_tmp"; then
+        if [ ! -e "$ctm_target" ] && [ ! -L "$ctm_target" ]; then
+          mv "$ctm_tmp" "$ctm_target" || rm -f -- "$ctm_tmp"
+        else
+          rm -f -- "$ctm_tmp"
+        fi
+      else
+        rm -f -- "$ctm_tmp"
+      fi
+    fi
+  done
+  return 0
+}
+
+seed_stamp_name() {
+  ssn_raw=$1
+  ssn_clean=$(printf '%s' "$ssn_raw" | tr -cs 'A-Za-z0-9._-' '_')
+  ssn_sum=$(printf '%s' "$ssn_raw" | cksum | awk '{print $1}')
+  printf '%s.%s' "$ssn_clean" "$ssn_sum"
+}
+
+seed_once() {
+  so_root=$1 so_src=$2 so_dst=$3 so_tag=$4
+  [ -d "$so_src" ] && [ ! -L "$so_src" ] || return 0
+  [ "$so_src" != "$so_dst" ] || return 0
+  [ ! -L "$so_root/.baseos/frontend-paths/seeded" ] || return 0
+  so_stamp_dir=$so_root/.baseos/frontend-paths/seeded
+  so_stamp=$so_stamp_dir/$(seed_stamp_name "$so_tag")
+  [ ! -f "$so_stamp" ] || return 0
+  mkdir -p "$so_stamp_dir" || return 0
+  if ! placeholder_tree "$so_src"; then
+    copy_tree_missing "$so_src" "$so_dst" || return 0
+    AP_NEEDS_SYNC=yes
+    log "seeded shared assets from $so_src -> $so_dst"
+  fi
+  : > "$so_stamp" 2>/dev/null || :
+  return 0
+}
+
+seed_bundle_dir_pair() {
+  sbd_root=$1 sbd_pkg=$2 sbd_first=$3 sbd_second=$4 sbd_dst=$5 sbd_kind=$6
+  sbd_pkg_name=${sbd_pkg##*/}
+  sbd_first_path=$sbd_pkg/$sbd_first
+  sbd_second_path=$sbd_pkg/$sbd_second
+  if [ -d "$sbd_first_path" ] && [ ! -L "$sbd_first_path" ]; then
+    seed_once "$sbd_root" "$sbd_first_path" "$sbd_dst" "$sbd_kind:$sbd_pkg_name:$sbd_first"
+  fi
+  if [ -d "$sbd_second_path" ] && [ ! -L "$sbd_second_path" ]; then
+    if [ ! -d "$sbd_first_path" ] || ! [ "$sbd_second_path" -ef "$sbd_first_path" ]; then
+      seed_once "$sbd_root" "$sbd_second_path" "$sbd_dst" "$sbd_kind:$sbd_pkg_name:$sbd_second"
+    fi
+  fi
+}
+
+seed_bundle_assets() {
+  sba_root=$1 sba_pkg=$2 sba_share_cheats=$3
+  [ -d "$sba_pkg" ] && [ ! -L "$sba_pkg" ] || return 0
+  [ "$sba_pkg" != "$sba_root" ] || return 0
+  seed_bundle_dir_pair "$sba_root" "$sba_pkg" Saves saves "$sba_root/Saves" saves
+  if [ "$sba_share_cheats" = yes ]; then
+    seed_bundle_dir_pair "$sba_root" "$sba_pkg" Cheats cheats "$sba_root/Cheats" cheats
+    for sba_sys in System SYSTEM .system; do
+      [ -d "$sba_pkg/$sba_sys" ] && [ ! -L "$sba_pkg/$sba_sys" ] || continue
+      seed_bundle_dir_pair "$sba_root" "$sba_pkg" "$sba_sys/Cheats" "$sba_sys/cheats" "$sba_root/Cheats" cheats
+    done
+  fi
+}
+
+seed_bundled_shared_assets() {
+  sbsa_root=$1 sbsa_active=$2 sbsa_share_cheats=$3
+  # Active frontend takes precedence first, then any other installed bundle.
+  if [ "$sbsa_active" != "$sbsa_root" ]; then
+    seed_bundle_assets "$sbsa_root" "$sbsa_active" "$sbsa_share_cheats"
+  fi
+  for sbsa_pkg in "$sbsa_root/Frontends"/*; do
+    [ -d "$sbsa_pkg" ] && [ ! -L "$sbsa_pkg" ] || continue
+    [ "$sbsa_pkg" != "$sbsa_active" ] || continue
+    seed_bundle_assets "$sbsa_root" "$sbsa_pkg" "$sbsa_share_cheats"
+  done
+}
+
+add_nested_shared_mount() {
+  ansm_target=$1 ansm_source=$2 ansm_state=$3
+  [ -d "$ansm_target" ] && [ ! -L "$ansm_target" ] || return 0
+  [ -d "$ansm_source" ] && [ ! -L "$ansm_source" ] || return 0
+  [ "$ansm_target" != "$ansm_source" ] || return 0
+  if is_mountpoint_active "$ansm_target"; then
+    return 0
+  fi
+  printf 'M|%s|%s\n' "$ansm_target" "$ansm_source" >> "$ansm_state"
+  if mount --bind "$ansm_source" "$ansm_target"; then
+    log "bind-mounted nested shared path $ansm_target -> $ansm_source"
+    return 0
+  fi
+  sed '$d' "$ansm_state" > "$ansm_state.tmp" && mv -f "$ansm_state.tmp" "$ansm_state"
+  log "WARNING: could not bind nested shared path $ansm_target -> $ansm_source"
+  return 1
+}
+
+bind_nested_dir_pair() {
+  bnd_root=$1 bnd_program=$2 bnd_first=$3 bnd_second=$4 bnd_source=$5 bnd_state=$6 bnd_mirror_parent=${7:-}
+  bnd_first_path=$bnd_program/$bnd_first
+  bnd_second_path=$bnd_program/$bnd_second
+  if [ -d "$bnd_first_path" ] && [ ! -L "$bnd_first_path" ]; then
+    add_nested_shared_mount "$bnd_first_path" "$bnd_source" "$bnd_state" || :
+    if [ -n "$bnd_mirror_parent" ] && [ ! -L "$bnd_root/$bnd_mirror_parent" ] &&
+       is_mountpoint_active "$bnd_root/$bnd_mirror_parent" &&
+       [ -d "$bnd_root/$bnd_first" ] && [ ! -L "$bnd_root/$bnd_first" ]; then
+      add_nested_shared_mount "$bnd_root/$bnd_first" "$bnd_source" "$bnd_state" || :
+    fi
+  fi
+  if [ -d "$bnd_second_path" ] && [ ! -L "$bnd_second_path" ]; then
+    if [ ! -d "$bnd_first_path" ] || ! [ "$bnd_second_path" -ef "$bnd_first_path" ]; then
+      add_nested_shared_mount "$bnd_second_path" "$bnd_source" "$bnd_state" || :
+      if [ -n "$bnd_mirror_parent" ] && [ ! -L "$bnd_root/$bnd_mirror_parent" ] &&
+         is_mountpoint_active "$bnd_root/$bnd_mirror_parent" &&
+         [ -d "$bnd_root/$bnd_second" ] && [ ! -L "$bnd_root/$bnd_second" ]; then
+        add_nested_shared_mount "$bnd_root/$bnd_second" "$bnd_source" "$bnd_state" || :
+      fi
+    fi
+  fi
+}
+
 safe_relative_path() {
   srp_root=$1 srp_rel=$2
   case "$srp_rel" in
@@ -362,8 +504,7 @@ cleanup_aliases() {
           umount "$ca_name" 2>/dev/null || umount -l "$ca_name" 2>/dev/null || :
           if is_mountpoint_active "$ca_name"; then
             log "WARNING: could not unmount shared-core view $ca_name"
-            printf '%s
-' "$ca_raw" >> "$ca_rem"
+            printf '%s\n' "$ca_raw" >> "$ca_rem"
             ca_failed=yes
             continue
           fi
@@ -378,8 +519,7 @@ cleanup_aliases() {
           umount "$ca_name" 2>/dev/null || umount -l "$ca_name" 2>/dev/null || :
           if is_mountpoint_active "$ca_name"; then
             log "WARNING: could not unmount frontend path alias $ca_name"
-            printf '%s
-' "$ca_raw" >> "$ca_rem"
+            printf '%s\n' "$ca_raw" >> "$ca_rem"
             ca_failed=yes
             continue
           fi
@@ -628,6 +768,7 @@ apply_map() {
     }
   done
 
+  seed_bundled_shared_assets "$ap_root" "$ap_program" "$ap_share_cheats"
   add_alias "$ap_root" "$ap_games" "$ap_root/Games" "$ap_state"
   # Games is canonical. Expose common legacy frontend-facing ROM directory
   # spellings as temporary aliases without requiring frontend name detection.
@@ -688,19 +829,43 @@ apply_map() {
             return 1
             ;;
         esac
-        valid_target "$ap_private_name" || {
-          echo "invalid shared_map source: $ap_private_name" >&2
-          rm -f "$ap_state"
-          return 1
-        }
-        [ -d "$ap_program/$ap_private_name" ] &&
-          [ ! -L "$ap_program/$ap_private_name" ] || {
-            echo "shared_map source directory not found: $ap_private_name" >&2
-            rm -f "$ap_state"
-            return 1
-          }
-        ap_shared_sources="${ap_shared_sources}${ap_private_name}|"
-        add_alias "$ap_root" "$ap_private_name" "$ap_root/$ap_shared_name" "$ap_state" || return 1
+        case "$ap_private_name" in
+          */*)
+            safe_relative_path "$ap_program" "$ap_private_name" || {
+              echo "invalid shared_map source: $ap_private_name" >&2
+              rm -f "$ap_state"
+              return 1
+            }
+            [ -d "$ap_program/$ap_private_name" ] &&
+              [ ! -L "$ap_program/$ap_private_name" ] || {
+                echo "shared_map source directory not found: $ap_private_name" >&2
+                rm -f "$ap_state"
+                return 1
+              }
+            seed_once "$ap_root" "$ap_program/$ap_private_name" "$ap_root/$ap_shared_name" "sharedmap:${ap_program##*/}:$ap_private_name"
+            add_nested_shared_mount "$ap_program/$ap_private_name" "$ap_root/$ap_shared_name" "$ap_state" || :
+            ap_parent_top=${ap_private_name%%/*}
+            if [ ! -L "$ap_root/$ap_parent_top" ] && is_mountpoint_active "$ap_root/$ap_parent_top" &&
+               [ -d "$ap_root/$ap_private_name" ] && [ ! -L "$ap_root/$ap_private_name" ]; then
+              add_nested_shared_mount "$ap_root/$ap_private_name" "$ap_root/$ap_shared_name" "$ap_state" || :
+            fi
+            ;;
+          *)
+            valid_target "$ap_private_name" || {
+              echo "invalid shared_map source: $ap_private_name" >&2
+              rm -f "$ap_state"
+              return 1
+            }
+            [ -d "$ap_program/$ap_private_name" ] &&
+              [ ! -L "$ap_program/$ap_private_name" ] || {
+                echo "shared_map source directory not found: $ap_private_name" >&2
+                rm -f "$ap_state"
+                return 1
+              }
+            ap_shared_sources="${ap_shared_sources}${ap_private_name}|"
+            add_alias "$ap_root" "$ap_private_name" "$ap_root/$ap_shared_name" "$ap_state" || return 1
+            ;;
+        esac
         ;;
     esac
   done < "$ap_map"
@@ -725,6 +890,16 @@ apply_map() {
     esac
     add_alias "$ap_root" "$ap_private_name" "$ap_private_dir" "$ap_state"
   done
+  # Bind any frontend-bundled Saves/Cheats (and nested System/Cheats) onto the
+  # active shared (or per-profile private) root so relative-path or nested
+  # System/Cheats lookups share the same files across frontends.
+  if [ "$ap_program" != "$ap_root" ]; then
+    bind_nested_dir_pair "$ap_root" "$ap_program" Saves saves "$ap_root/Saves" "$ap_state"
+    bind_nested_dir_pair "$ap_root" "$ap_program" Cheats cheats "$ap_cheats_source" "$ap_state"
+    if [ -n "$ap_system" ] && [ -d "$ap_program/$ap_system" ] && [ ! -L "$ap_program/$ap_system" ]; then
+      bind_nested_dir_pair "$ap_root" "$ap_program" "$ap_system/Cheats" "$ap_system/cheats" "$ap_cheats_source" "$ap_state" "$ap_system"
+    fi
+  fi
   if [ -n "$ap_cores" ] && [ "$ap_share_cores" = yes ]; then
     ap_core_platform=$(core_platform "$ap_cores" || :)
     if [ -n "$ap_core_platform" ]; then
