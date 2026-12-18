@@ -256,12 +256,17 @@ sh "$HELPER" cleanup "$PRIVATE_CARD" || fail "custom shared mapping cleanup fail
 SEED_CARD=$TMP/seed-card
 LEI_PKG="$SEED_CARD/Frontends/RG34XXSP-LEI-V4(PORTS)"
 LINK_PKG="$SEED_CARD/Frontends/linkslot"
-mkdir -p "$LEI_PKG/Saves/GBA" "$LEI_PKG/System/Cheats" "$LINK_PKG/Config" \
+mkdir -p "$LEI_PKG/Saves/GB" "$LEI_PKG/Saves/GBA" "$LEI_PKG/Saves/GBC" \
+  "$LEI_PKG/System/Cheats/GBA/gpsp" "$LEI_PKG/System/Cheats/GBA/mgba" "$LINK_PKG/Config" \
   "$SEED_CARD/Saves/GBA" "$SEED_CARD/.baseos/userdata/linkslot" "$SEED_CARD/.baseos/userdata/lei"
+printf '%s\n' "lei-gb-silver" > "$LEI_PKG/Saves/GB/silver.sav"
 printf '%s\n' "lei-pokemon" > "$LEI_PKG/Saves/GBA/pokemon.sav"
 printf '%s\n' "lei-old-zelda" > "$LEI_PKG/Saves/GBA/zelda.sav"
+printf '%s\n' "lei-gbc-gold" > "$LEI_PKG/Saves/GBC/gold.sav"
 printf '%s\n' "shared-new-zelda" > "$SEED_CARD/Saves/GBA/zelda.sav"
 printf '%s\n' "cheat-001" > "$LEI_PKG/System/Cheats/001.cht"
+printf '%s\n' "cheat-gpsp" > "$LEI_PKG/System/Cheats/GBA/gpsp/srwj.cht"
+printf '%s\n' "cheat-mgba" > "$LEI_PKG/System/Cheats/GBA/mgba/srwj.cht"
 
 sh "$HELPER" scan "$SEED_CARD" linkslot "$LINK_PKG" || fail "linkslot scan failed"
 LINK_MAP=$SEED_CARD/.baseos/frontend-paths/linkslot.conf
@@ -271,8 +276,19 @@ sh "$HELPER" apply "$SEED_CARD" "$LINK_PKG" "$LINK_MAP" "$SEED_CARD/.baseos/user
   fail "bundled Saves from another frontend were not seeded into shared Saves"
 [ "$(cat "$SEED_CARD/Saves/GBA/zelda.sav")" = "shared-new-zelda" ] || \
   fail "seeding overwrote an existing shared save file"
+[ "$(cat "$SEED_CARD/Saves/GB/silver.sav")" = "lei-gb-silver" ] || \
+  fail "GB save was not seeded into Saves/GB"
+[ "$(cat "$SEED_CARD/Saves/GBC/gold.sav")" = "lei-gbc-gold" ] || \
+  fail "GBC save was not seeded into Saves/GBC"
+[ ! -e "$SEED_CARD/Saves/GB/GBA" ] || fail "sibling Saves/GBA nested incorrectly under Saves/GB"
+[ ! -e "$SEED_CARD/Saves/GB/GBC" ] || fail "sibling Saves/GBC nested incorrectly under Saves/GB"
 [ "$(cat "$SEED_CARD/Cheats/001.cht")" = "cheat-001" ] || \
   fail "bundled System/Cheats were not seeded into shared Cheats"
+[ "$(cat "$SEED_CARD/Cheats/GBA/gpsp/srwj.cht")" = "cheat-gpsp" ] || \
+  fail "gpsp cheat was not seeded into Cheats/GBA/gpsp"
+[ "$(cat "$SEED_CARD/Cheats/GBA/mgba/srwj.cht")" = "cheat-mgba" ] || \
+  fail "mgba cheat was not seeded into Cheats/GBA/mgba"
+[ ! -e "$SEED_CARD/Cheats/GBA/gpsp/mgba" ] || fail "sibling Cheats/GBA/mgba nested incorrectly under gpsp"
 [ -f "$LEI_PKG/Saves/GBA/pokemon.sav" ] || fail "seeding deleted original bundled save"
 [ -f "$LEI_PKG/System/Cheats/001.cht" ] || fail "seeding deleted original bundled cheat"
 sh "$HELPER" cleanup "$SEED_CARD" || fail "linkslot cleanup failed"
