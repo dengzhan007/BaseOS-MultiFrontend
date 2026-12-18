@@ -9,19 +9,39 @@ on:
       - "**.md"
       - "docs/**"
   workflow_dispatch:
+    inputs:
+      target:
+        description: "H700 target model to build"
+        required: false
+        type: choice
+        default: rg34xx
+        options:
+          - rg34xx
+          - rg34xxsp
+          - rg28xx
+          - rg35xxplus
+          - rg35xxh
+          - rg35xxpro
+          - rg35xxsp
+          - rg40xxh
+          - rg40xxv
+          - rgcubexx
+          - rgsp
 
 permissions:
   contents: read
 
 concurrency:
-  group: rg34xx-multi-frontend-test
+  group: h700-multi-frontend-test-${{ inputs.target || 'rg34xx' }}
   cancel-in-progress: true
 
 jobs:
   test-and-build:
-    name: Test and build RG34XX image
+    name: Test and build ${{ inputs.target || 'rg34xx' }} image
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    env:
+      TARGET: ${{ inputs.target || 'rg34xx' }}
     steps:
       - name: Check out test branch
         uses: actions/checkout@v4
@@ -80,12 +100,12 @@ jobs:
           sh ./tests/test-panel-refresh.sh
 
       - name: Restore prepared RG34XX inputs
-        run: sh ./fetch-prepared.sh rg34xx
+        run: sh ./fetch-prepared.sh "$TARGET"
 
       - name: Calculate H700 audio cache key
         id: audio-key
         run: |
-          echo "stamp=$(python3 tools/audio_module.py stamp rg34xx)" >> "$GITHUB_OUTPUT"
+          echo "stamp=$(python3 tools/audio_module.py stamp "$TARGET")" >> "$GITHUB_OUTPUT"
 
       - name: Restore H700 audio module cache
         id: audio-cache
@@ -93,8 +113,8 @@ jobs:
         with:
           path: |
             work/audio-build
-            work/rg34xx/audio-module
-          key: h700-audio-rg34xx-v1-${{ steps.audio-key.outputs.stamp }}
+            work/${{ env.TARGET }}/audio-module
+          key: h700-audio-${{ env.TARGET }}-v1-${{ steps.audio-key.outputs.stamp }}
 
       - name: Restore H700 static tools cache
         id: tools-cache
@@ -176,7 +196,7 @@ jobs:
           key: h700-tools-v3-${{ runner.os }}-${{ hashFiles('build-tools.sh', 'tools/tools-stamp.sh', 'tools/docker-platform.sh', 'tools/*.c', 'tools/*.h') }}
 
       - name: Build or reuse RG34XX audio modules
-        run: sh ./build-audio-module.sh rg34xx
+        run: sh ./build-audio-module.sh "$TARGET"
 
       - name: Save H700 audio module cache
         if: steps.audio-cache.outputs.cache-hit != 'true'
@@ -184,8 +204,8 @@ jobs:
         with:
           path: |
             work/audio-build
-            work/rg34xx/audio-module
-          key: h700-audio-rg34xx-v1-${{ steps.audio-key.outputs.stamp }}
+            work/${{ env.TARGET }}/audio-module
+          key: h700-audio-${{ env.TARGET }}-v1-${{ steps.audio-key.outputs.stamp }}
 
       - name: Restore H700 Vulkan driver cache
         id: vulkan-cache
@@ -205,14 +225,14 @@ jobs:
           key: h700-vulkan-v1-${{ hashFiles('build-vulkan.sh', 'vulkan/**') }}
 
       - name: Build RG34XX root filesystem
-        run: sh ./build-rootfs.sh rg34xx
+        run: sh ./build-rootfs.sh "$TARGET"
 
       - name: QEMU userspace boot smoke test
-        run: sh ./test-boot-qemu.sh rg34xx
+        run: sh ./test-boot-qemu.sh "$TARGET"
 
       - name: Restore mainline U-Boot source cache for SPL
         id: uboot-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: work/h700-loader/mainline/u-boot-v2026.10.tar.gz
           key: h700-mainline-uboot-v2026.10
@@ -236,15 +256,15 @@ jobs:
           docker rm -f baseos-h700-mainline >/dev/null 2>&1 || true
           docker run -d --name baseos-h700-mainline ubuntu:24.04 sleep infinity
           docker exec baseos-h700-mainline bash -c "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gcc g++ make bison flex bc libssl-dev libgnutls28-dev device-tree-compiler python3 python3-setuptools swig python3-dev gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu >/dev/null"
-          rm -rf work/rg34xx/native-release
-          python3 experiments/h700-boot-speed/native/build-release.py rg34xx work/rg34xx/native-release
+          rm -rf "work/$TARGET/native-release"
+          python3 experiments/h700-boot-speed/native/build-release.py "$TARGET" "work/$TARGET/native-release"
           docker rm -f baseos-h700-mainline >/dev/null 2>&1 || true
 
       - name: Assemble and verify full RG34XX image
-        run: sh ./build-image.sh rg34xx --native-release work/rg34xx/native-release/release
+        run: sh ./build-image.sh "$TARGET" --native-release "work/$TARGET/native-release/release"
 
       - name: Build A/B system upgrade package
-        run: sh ./build-update.sh rg34xx
+        run: sh ./build-update.sh "$TARGET"
 
       - name: Assert upgrade package carries native boot files
         # A native device refuses a payload with no native-generation field.
@@ -254,7 +274,7 @@ jobs:
         run: |
           set -euo pipefail
           version="$(tr -d ' \n' < VERSION)"
-          payload="work/rg34xx/baseos-rg34xx-${version}.bosupd"
+          payload="work/${TARGET}/baseos-${TARGET}-${version}.bosupd"
           manifest="$(tar -xOf "$payload" manifest)"
           grep -qx 'format=baseos-update/1' <<<"$manifest"
           native="$(sed -n 's/^native-generation=//p' <<<"$manifest")"
@@ -265,25 +285,25 @@ jobs:
           echo "upgrade package native-generation: $native"
 
       - name: Verify upgrade package on a copied RG34XX image
-        run: sh ./test-update-roundtrip.sh rg34xx
+        run: sh ./test-update-roundtrip.sh "$TARGET"
 
       - name: Package test image and write provenance
         shell: bash
         run: |
           set -euo pipefail
           version="$(tr -d ' \n' < VERSION)"
-          work="work/rg34xx"
-          name="baseos-rg34xx-${version}-multi-frontend-test"
-          zip -q -1 -j -X "$work/${name}.img.zip" "$work/baseos-rg34xx.img"
+          work="work/${TARGET}"
+          name="baseos-${TARGET}-${version}-multi-frontend-test"
+          zip -q -1 -j -X "$work/${name}.img.zip" "$work/baseos-${TARGET}.img"
           sha256sum "$work/${name}.img.zip" > "$work/${name}.sha256"
           {
             echo "artifact=RG34XX multi-frontend test image"
-            echo "target=rg34xx"
+            echo "target=$TARGET"
             echo "version=$version"
             echo "commit=$GITHUB_SHA"
             echo "created_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            echo "source_image=baseos-rg34xx.img"
-            echo "update_package=baseos-rg34xx-${version}.bosupd (separate artifact)"
+            echo "source_image=baseos-${TARGET}.img"
+            echo "update_package=baseos-${TARGET}-${version}.bosupd (separate artifact)"
             echo "hardware_validation=not_performed_by_CI"
           } > "$work/${name}.build.txt"
           ls -lh "$work/${name}.img.zip" "$work/${name}.sha256" "$work/${name}.build.txt"
@@ -293,13 +313,13 @@ jobs:
         run: |
           set -euo pipefail
           version="$(tr -d ' \n' < VERSION)"
-          work="work/rg34xx"
-          update="$work/baseos-rg34xx-${version}.bosupd"
+          work="work/${TARGET}"
+          update="$work/baseos-${TARGET}-${version}.bosupd"
           test -s "$update"
           manifest="$work/upgrade-manifest.txt"
           tar -xOf "$update" manifest > "$manifest"
           grep -qx "format=baseos-update/1" "$manifest"
-          grep -qx "target=rg34xx" "$manifest"
+          grep -qx "target=$TARGET" "$manifest"
           grep -qx "version=$version" "$manifest"
           grep -q '^build=' "$manifest"
           grep -q '^image-sha256=[0-9a-f]\{64\}$' "$manifest"
@@ -334,7 +354,7 @@ jobs:
           EOF
           {
             echo "artifact=RG34XX multi-frontend A/B upgrade package"
-            echo "target=rg34xx"
+            echo "target=$TARGET"
             echo "version=$version"
             echo "commit=$GITHUB_SHA"
             echo "created_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -346,29 +366,29 @@ jobs:
             echo "write_scope=inactive rootfs slot; user-data partitions preserved"
             echo "roundtrip_validation=passed in CI before upload"
             echo "hardware_validation=not_performed_by_CI"
-          } > "$work/baseos-rg34xx-${version}-upgrade.build.txt"
+          } > "$work/baseos-${TARGET}-${version}-upgrade.build.txt"
           ls -lh "$update" "$update.sha256" "$work/UPGRADE-README.txt" \
-            "$work/baseos-rg34xx-${version}-upgrade.build.txt"
+            "$work/baseos-${TARGET}-${version}-upgrade.build.txt"
 
       - name: Upload temporary A/B upgrade package
         uses: actions/upload-artifact@v4
         with:
-          name: RG34XX-MultiFrontend-Upgrade-${{ github.sha }}
+          name: ${{ env.TARGET }}-MultiFrontend-Upgrade-${{ github.sha }}
           path: |
-            work/rg34xx/baseos-rg34xx-*.bosupd
-            work/rg34xx/baseos-rg34xx-*.bosupd.sha256
-            work/rg34xx/UPGRADE-README.txt
-            work/rg34xx/baseos-rg34xx-*-upgrade.build.txt
+            work/${{ env.TARGET }}/baseos-${{ env.TARGET }}-*.bosupd
+            work/${{ env.TARGET }}/baseos-${{ env.TARGET }}-*.bosupd.sha256
+            work/${{ env.TARGET }}/UPGRADE-README.txt
+            work/${{ env.TARGET }}/baseos-${{ env.TARGET }}-*-upgrade.build.txt
           if-no-files-found: error
           retention-days: 21
 
       - name: Upload temporary test build
         uses: actions/upload-artifact@v4
         with:
-          name: RG34XX-MultiFrontend-Test-${{ github.sha }}
+          name: ${{ env.TARGET }}-MultiFrontend-Test-${{ github.sha }}
           path: |
-            work/rg34xx/baseos-rg34xx-*-multi-frontend-test.img.zip
-            work/rg34xx/baseos-rg34xx-*-multi-frontend-test.sha256
-            work/rg34xx/baseos-rg34xx-*-multi-frontend-test.build.txt
+            work/${{ env.TARGET }}/baseos-${{ env.TARGET }}-*-multi-frontend-test.img.zip
+            work/${{ env.TARGET }}/baseos-${{ env.TARGET }}-*-multi-frontend-test.sha256
+            work/${{ env.TARGET }}/baseos-${{ env.TARGET }}-*-multi-frontend-test.build.txt
           if-no-files-found: error
           retention-days: 21
