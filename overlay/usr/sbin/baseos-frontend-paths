@@ -149,7 +149,8 @@ seed_shared_cores() {
 }
 
 copy_tree_missing() {
-  ctm_src=$1 ctm_dst=$2
+  ctm_src=$1 ctm_dst=$2 ctm_depth=${3:-0}
+  [ "$ctm_depth" -le 8 ] || return 0
   [ -d "$ctm_src" ] && [ ! -L "$ctm_src" ] || return 0
   [ ! -L "$ctm_dst" ] || return 1
   mkdir -p "$ctm_dst" || return 1
@@ -160,7 +161,7 @@ copy_tree_missing() {
     [ "$ctm_name" != .keep ] || continue
     ctm_target=$ctm_dst/$ctm_name
     if [ -d "$ctm_item" ]; then
-      copy_tree_missing "$ctm_item" "$ctm_target" || return 1
+      ( copy_tree_missing "$ctm_item" "$ctm_target" $((ctm_depth + 1)) ) || return 1
     elif [ -f "$ctm_item" ]; then
       [ ! -e "$ctm_target" ] && [ ! -L "$ctm_target" ] || continue
       ctm_tmp=$ctm_dst/.$ctm_name.baseos-tmp
