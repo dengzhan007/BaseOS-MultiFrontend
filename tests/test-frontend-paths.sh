@@ -250,4 +250,94 @@ sh "$HELPER" cleanup "$PRIVATE_CARD" || fail "custom shared mapping cleanup fail
 [ -f "$PRIVATE_CARD/Overlays/existing.png" ] || \
   fail "custom shared mapping cleanup modified shared data"
 
+# Bundled Saves/ and nested System/Cheats/ inside another installed frontend
+# (including names with parentheses like RG34XXSP-LEI-V4(PORTS)) are seeded
+# once without overwriting existing shared files or deleting originals.
+SEED_CARD=$TMP/seed-card
+LEI_PKG="$SEED_CARD/Frontends/RG34XXSP-LEI-V4(PORTS)"
+LINK_PKG="$SEED_CARD/Frontends/linkslot"
+mkdir -p "$LEI_PKG/Saves/GBA" "$LEI_PKG/System/Cheats" "$LINK_PKG/Config" \
+  "$SEED_CARD/Saves/GBA" "$SEED_CARD/.baseos/userdata/linkslot" "$SEED_CARD/.baseos/userdata/lei"
+printf '%s\n' "lei-pokemon" > "$LEI_PKG/Saves/GBA/pokemon.sav"
+printf '%s\n' "lei-old-zelda" > "$LEI_PKG/Saves/GBA/zelda.sav"
+printf '%s\n' "shared-new-zelda" > "$SEED_CARD/Saves/GBA/zelda.sav"
+printf '%s\n' "cheat-001" > "$LEI_PKG/System/Cheats/001.cht"
+
+sh "$HELPER" scan "$SEED_CARD" linkslot "$LINK_PKG" || fail "linkslot scan failed"
+LINK_MAP=$SEED_CARD/.baseos/frontend-paths/linkslot.conf
+sh "$HELPER" apply "$SEED_CARD" "$LINK_PKG" "$LINK_MAP" "$SEED_CARD/.baseos/userdata/linkslot" || \
+  fail "linkslot apply failed"
+[ "$(cat "$SEED_CARD/Saves/GBA/pokemon.sav")" = "lei-pokemon" ] || \
+  fail "bundled Saves from another frontend were not seeded into shared Saves"
+[ "$(cat "$SEED_CARD/Saves/GBA/zelda.sav")" = "shared-new-zelda" ] || \
+  fail "seeding overwrote an existing shared save file"
+[ "$(cat "$SEED_CARD/Cheats/001.cht")" = "cheat-001" ] || \
+  fail "bundled System/Cheats were not seeded into shared Cheats"
+[ -f "$LEI_PKG/Saves/GBA/pokemon.sav" ] || fail "seeding deleted original bundled save"
+[ -f "$LEI_PKG/System/Cheats/001.cht" ] || fail "seeding deleted original bundled cheat"
+sh "$HELPER" cleanup "$SEED_CARD" || fail "linkslot cleanup failed"
+
+# Stamp prevents re-copying on subsequent boots.
+rm -f "$SEED_CARD/Saves/GBA/pokemon.sav"
+sh "$HELPER" apply "$SEED_CARD" "$LINK_PKG" "$LINK_MAP" "$SEED_CARD/.baseos/userdata/linkslot" || \
+  fail "repeat linkslot apply failed"
+[ ! -e "$SEED_CARD/Saves/GBA/pokemon.sav" ] || fail "seed stamp did not prevent repeat copy"
+sh "$HELPER" cleanup "$SEED_CARD" || fail "repeat linkslot cleanup failed"
+
+# Activating a frontend with bundled Saves/ and System/Cheats/ binds both
+# onto the shared roots using M| entries ordered after B|.../System.
+BIND_LOG=$TMP/nested-bind.log
+cat > "$FAKE_BIN/mount-record" <<EOF_MOUNT
+#!/bin/sh
+if [ "\${1:-}" = "--bind" ]; then
+  printf '%s -> %s\n' "\$2" "\$3" >> "$BIND_LOG"
+  exit 0
+fi
+exec /bin/mount "\$@"
+EOF_MOUNT
+chmod +x "$FAKE_BIN/mount-record"
+NESTED_HELPER=$TMP/baseos-frontend-paths-nested
+sed -e "s#ln -s #$FAKE_BIN/ln -s #g" \
+    -e "s#mount --bind #$FAKE_BIN/mount-record --bind #g" \
+  "$HELPER" > "$NESTED_HELPER"
+chmod +x "$NESTED_HELPER"
+
+sh "$HELPER" scan "$SEED_CARD" lei-ports "$LEI_PKG" || fail "lei-ports scan failed"
+LEI_MAP=$SEED_CARD/.baseos/frontend-paths/lei-ports.conf
+: > "$BIND_LOG"
+sh "$NESTED_HELPER" apply "$SEED_CARD" "$LEI_PKG" "$LEI_MAP" "$SEED_CARD/.baseos/userdata/lei" || \
+  fail "lei-ports nested bind apply failed"
+grep -F -q "M|$LEI_PKG/Saves|$SEED_CARD/Saves" "$SEED_CARD/.baseos/frontend-paths/active" || \
+  fail "bundled Saves nested mount was not recorded"
+grep -F -q "M|$LEI_PKG/System/Cheats|$SEED_CARD/Cheats" "$SEED_CARD/.baseos/frontend-paths/active" || \
+  fail "bundled System/Cheats nested mount was not recorded"
+sys_line=$(grep -n -F "B|$SEED_CARD/System|$LEI_PKG/System" "$SEED_CARD/.baseos/frontend-paths/active" | cut -d: -f1)
+cheat_line=$(grep -n -F "M|$LEI_PKG/System/Cheats|$SEED_CARD/Cheats" "$SEED_CARD/.baseos/frontend-paths/active" | cut -d: -f1)
+[ -n "$sys_line" ] && [ -n "$cheat_line" ] && [ "$cheat_line" -gt "$sys_line" ] || \
+  fail "nested System/Cheats mount was not ordered after System bind mount for LIFO cleanup"
+sh "$HELPER" cleanup "$SEED_CARD" || fail "lei-ports cleanup failed"
+
+# Respect share_cheats=no: nested System/Cheats binds to profile-private cheats.
+sed 's/^share_cheats=.*/share_cheats=no/' "$LEI_MAP" > "$LEI_MAP.tmp"
+mv "$LEI_MAP.tmp" "$LEI_MAP"
+sh "$NESTED_HELPER" apply "$SEED_CARD" "$LEI_PKG" "$LEI_MAP" "$SEED_CARD/.baseos/userdata/lei" || \
+  fail "lei-ports private cheats apply failed"
+grep -F -q "M|$LEI_PKG/System/Cheats|$SEED_CARD/.baseos/userdata/lei/assets/cheats" \
+  "$SEED_CARD/.baseos/frontend-paths/active" || \
+  fail "share_cheats=no did not isolate nested System/Cheats to profile userdata"
+sh "$HELPER" cleanup "$SEED_CARD" || fail "lei-ports private cheats cleanup failed"
+
+# Nested shared_map=System/CustomCheats:Cheats is accepted and seeded.
+mkdir -p "$LEI_PKG/System/CustomCheats"
+printf '%s\n' "custom-cht" > "$LEI_PKG/System/CustomCheats/custom.cht"
+printf '%s\n' 'shared_map=System/CustomCheats:Cheats' >> "$LEI_MAP"
+sh "$NESTED_HELPER" apply "$SEED_CARD" "$LEI_PKG" "$LEI_MAP" "$SEED_CARD/.baseos/userdata/lei" || \
+  fail "nested shared_map apply failed"
+[ "$(cat "$SEED_CARD/Cheats/custom.cht")" = "custom-cht" ] || \
+  fail "nested shared_map did not seed files into shared Cheats"
+grep -F -q "M|$LEI_PKG/System/CustomCheats|$SEED_CARD/Cheats" \
+  "$SEED_CARD/.baseos/frontend-paths/active" || \
+  fail "nested shared_map did not record M| bind mount"
+sh "$HELPER" cleanup "$SEED_CARD" || fail "nested shared_map cleanup failed"
+
 echo "PASS: BaseOS path maps share frontend cores and preserve legacy ROM paths"
