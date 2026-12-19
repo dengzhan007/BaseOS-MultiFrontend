@@ -4,9 +4,24 @@
 #include <linux/input.h>
 #include <stddef.h>
 
+#define BASEOS_TEST_AXIS_LX (KEY_MAX + 1)
+#define BASEOS_TEST_AXIS_LY (KEY_MAX + 2)
+#define BASEOS_TEST_AXIS_RX (KEY_MAX + 3)
+#define BASEOS_TEST_AXIS_RY (KEY_MAX + 4)
+
+typedef struct {
+    int enabled;
+    int code;
+    int center;
+    int enter_dz;
+    int exit_dz;
+    int dir;
+} BaseOSStickAxis;
+
 typedef struct {
     int hat_x;
     int hat_y;
+    BaseOSStickAxis axes[4];
 } BaseOSInputState;
 
 /* RG34XX H700 DT maps the physical shoulder buttons to BTN_WEST (L1)
@@ -37,6 +52,76 @@ static inline int baseos_is_button_test_exit_chord(int select_down, int start_do
 static inline int baseos_is_start_key(int code)
 {
     return code == BTN_TR || code == BTN_START;
+}
+
+/* Anbernic H700 ANBERNIC-keys maps L3 to BTN_TR2 (313) and R3 to BTN_MODE (316)
+ * instead of BTN_THUMBL (317) / BTN_THUMBR (318). */
+static inline int baseos_is_l3_key(int code, int h700_layout)
+{
+    return code == BTN_THUMBL || (h700_layout && code == BTN_TR2);
+}
+
+static inline int baseos_is_r3_key(int code, int h700_layout)
+{
+    return code == BTN_THUMBR || (h700_layout && code == BTN_MODE);
+}
+
+static inline void baseos_init_stick_axis(BaseOSStickAxis *ax,
+                                          int code,
+                                          int min_v,
+                                          int max_v,
+                                          int flat)
+{
+    int half_span;
+    if (!ax) return;
+    ax->enabled = 1;
+    ax->code = code;
+    ax->dir = 0;
+    if (max_v > min_v) {
+        half_span = (max_v - min_v) / 2;
+        ax->center = min_v + half_span;
+    } else {
+        half_span = 4096;
+        ax->center = 0;
+    }
+    ax->enter_dz = half_span * 35 / 100;
+    if (flat > ax->enter_dz) ax->enter_dz = flat;
+    if (ax->enter_dz < 1) ax->enter_dz = 1;
+    ax->exit_dz = ax->enter_dz * 60 / 100;
+}
+
+static inline void baseos_reset_stick_state(BaseOSInputState *state)
+{
+    if (!state) return;
+    for (int i = 0; i < 4; ++i)
+        state->axes[i].dir = 0;
+}
+
+/* Map an EV_ABS stick event with deadzone + hysteresis. Returns
+ * BASEOS_TEST_AXIS_{LX,LY,RX,RY} only when an axis crosses into an active
+ * direction beyond enter_dz, suppressing idle jitter and return-to-center
+ * noise. */
+static inline int baseos_map_stick_event(BaseOSInputState *state,
+                                         unsigned int code,
+                                         int value)
+{
+    if (!state) return -1;
+    for (int i = 0; i < 4; ++i) {
+        BaseOSStickAxis *ax = &state->axes[i];
+        int delta, mag, new_dir;
+        if (!ax->enabled || ax->code != (int)code) continue;
+        delta = value - ax->center;
+        mag = delta < 0 ? -delta : delta;
+        new_dir = ax->dir;
+        if (mag >= ax->enter_dz)
+            new_dir = delta < 0 ? -1 : 1;
+        else if (mag <= ax->exit_dz)
+            new_dir = 0;
+        if (new_dir == ax->dir) return -1;
+        ax->dir = new_dir;
+        return new_dir == 0 ? -1 : (BASEOS_TEST_AXIS_LX + i);
+    }
+    return -1;
 }
 
 /* Map a normalized UI key code to the canonical selector_key token stored in
