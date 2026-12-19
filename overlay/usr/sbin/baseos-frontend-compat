@@ -305,13 +305,31 @@ launch_compat() {
   esac
 }
 
+compat_frontends_signature() {
+  cfs_root=$1
+  cfs_sig="frontend-compat-api=6"
+  if [ -d "$cfs_root/Frontends" ]; then
+    for cfs_dir in "$cfs_root"/Frontends/*; do
+      [ -d "$cfs_dir" ] && [ ! -L "$cfs_dir" ] || continue
+      cfs_name=${cfs_dir##*/}
+      case "$cfs_name" in .*|.|..) continue ;; esac
+      cfs_sig="${cfs_sig}
+dir=${cfs_name}"
+    done
+  fi
+  printf '%s\n' "$cfs_sig"
+}
+
 compat_needs_scan() {
   cns_root=$1
   cns_state=$cns_root/.baseos/compat.scan-state
   [ -f "$cns_state" ] && [ ! -L "$cns_state" ] || return 0
-  # Force one rescan after upgrading to the explicit H700 entrypoint contract,
-  # discovering H700-specific entrypoints without relying on directory mtimes.
-  [ "$(cat "$cns_state" 2>/dev/null)" = "frontend-compat-api=5" ] || return 0
+  # Compare both API version and the set of Frontends/* directory names so
+  # folders copied from Windows/FAT32 with preserved older mtimes (or under
+  # RTC clock skew) always invalidate the cache without relying solely on -nt.
+  cns_expected_sig=$(compat_frontends_signature "$cns_root")
+  cns_saved_sig=$(cat "$cns_state" 2>/dev/null || :)
+  [ "$cns_saved_sig" = "$cns_expected_sig" ] || return 0
   if [ -d "$cns_root/Frontends" ]; then
     [ "$cns_root/Frontends" -nt "$cns_state" ] && return 0
     for cns_dir in "$cns_root"/Frontends/*; do
@@ -426,7 +444,7 @@ scan_root() {
   fi
   state=$sr_root/.baseos/compat.scan-state
   [ ! -L "$state" ] || return 0
-  printf '%s\n' 'frontend-compat-api=5' > "$state" 2>/dev/null || :
+  compat_frontends_signature "$sr_root" > "$state" 2>/dev/null || :
 }
 
 case "${1:-scan}" in
