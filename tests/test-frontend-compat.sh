@@ -251,4 +251,30 @@ run_manager delete-compat ZipUI2--default
 [ ! -e "$TF1/.tmp_update" ] || fail "last uninstall left the updater payload"
 [ -f "$TF1/Roms/README.txt" ] || fail "uninstall removed the shared data tree"
 
+# Folders copied onto FAT32 from a PC often preserve older mtimes than the
+# first-boot compat.scan-state (or suffer RTC skew). Adding a backdated folder
+# must still trigger a rescan even when neither Frontends/ nor the subfolder
+# has an mtime newer than compat.scan-state.
+BACKDATED_CARD=$TMP/backdated-card
+mkdir -p "$BACKDATED_CARD/Frontends"
+BASEOS_DISCOVERY_LIB="$DISCOVERY" BASEOS_COMPAT_TOOL="$TMP/baseos-frontend-compat" \
+  "$TMP/baseos-frontend-compat" scan "$TF2" "$BACKDATED_CARD"
+[ -f "$BACKDATED_CARD/.baseos/compat.scan-state" ] || fail "empty card scan did not write compat.scan-state"
+mkdir -p "$BACKDATED_CARD/Frontends/BackdatedSlot/System"
+printf '\177ELF\002\001\001\000backdated-slot' > "$BACKDATED_CARD/Frontends/BackdatedSlot/System/slot"
+touch -d "2020-01-01 00:00:00" "$BACKDATED_CARD/Frontends/BackdatedSlot/System/slot" \
+  "$BACKDATED_CARD/Frontends/BackdatedSlot/System" \
+  "$BACKDATED_CARD/Frontends/BackdatedSlot" \
+  "$BACKDATED_CARD/Frontends"
+BASEOS_DISCOVERY_LIB="$DISCOVERY" BASEOS_COMPAT_TOOL="$TMP/baseos-frontend-compat" \
+  "$TMP/baseos-frontend-compat" scan "$TF2" "$BACKDATED_CARD"
+[ -f "$BACKDATED_CARD/.baseos/compat/BackdatedSlot/baseos-frontend.conf" ] ||
+  fail "backdated frontend folder was skipped by compat.scan-state mtime cache"
+bd_before=$(stat -c '%y' "$BACKDATED_CARD/.baseos/compat.scan-state")
+sleep 2
+BASEOS_DISCOVERY_LIB="$DISCOVERY" BASEOS_COMPAT_TOOL="$TMP/baseos-frontend-compat" \
+  "$TMP/baseos-frontend-compat" scan "$TF2" "$BACKDATED_CARD"
+bd_after=$(stat -c '%y' "$BACKDATED_CARD/.baseos/compat.scan-state")
+[ "$bd_before" = "$bd_after" ] || fail "unchanged backdated card scan rewrote compat.scan-state"
+
 echo "PASS: automatic legacy compatibility, independent full-copy installs, unregister and confirmed full deletion"
