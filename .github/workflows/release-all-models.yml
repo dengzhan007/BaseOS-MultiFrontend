@@ -387,16 +387,19 @@ jobs:
 
           > 每款机型均提供**完整刷机镜像（`.img.zip`）**与 **A/B 系统升级包（`.bosupd`，均内置最新编译的 native loader 校验信息）**。
 
-          ### 自 v1.6.0.3 以来的更新内容
-          * **自定义前端选择界面启动快捷键（`selector_key`）**：
-            * 在前端选择界面（`baseos-control-center`）新增 **启动快捷键 / Boot hotkey** 设置项：按 **A** 进入录制页按下任意物理 GPIO 按键立即绑定，按 **左 / 右** 快速切换预设，按 **START** 一键恢复默认 `L1,R1`，按 **MENU** 取消录制。
-            * 配置持久化写入 TF1 根目录 `baseos.conf`（`selector_key=L1,R1`，支持 1–4 个逗号分隔按键，自动拒绝保留给 USB 存储模式的 `MENU` 键与非 GPIO 摇杆输入）。
-            * 调整 `rcS` 采样顺序并在 `boot-selector-held` 中采用零额外等待的通用 `gpio-keys` 匹配逻辑，**不影响冷启动速度**，跨机型缺键时也不会触发超时卡顿。
-          * **新刷卡与空白数据卡自动创建标准目录**：
-            * 首次刷卡扩容格式化（`expand-storage`）及每次数据卡挂载启动（`frontend-session`，同时覆盖 TF1 与新插空白 TF2）时，自动创建 `Frontends/` 与全部共享资源目录（`Games/`、`Saves/`、`Bios/`、`Cheats/`、`Overlays/`、`Shaders/`），开箱即可直接拷入前端与游戏；目录已存在时零开销跳过。
-          * **USB 大容量存储模式支持拔线 / 长按 START 自动退出并重启**：
-            * USB 存储就绪时屏幕明确提示 `USB STORAGE: UNPLUG OR HOLD START TO REBOOT`（失败时提示 `USB STORAGE FAILED: HOLD START TO REBOOT`）。
-            * 传完文件拔出数据线（仅在确认连接过主机/数据线后生效，0.5 秒消抖）或持续长按 **START** 约 1.5 秒，屏幕显示 `EXITING USB STORAGE: REBOOTING` 并调用 `baseos-reboot` 安全解绑 UDC、落盘并重启。
+          ### 自 v1.6.0.4 以来的更新内容
+          * **跨前端共享内置存档与金手指（`baseos-frontend-paths`）**：
+            * 对前端程序目录内自带的 `Saves/`、`Cheats/` 以及嵌套 `System/Cheats/`，启动前先执行一次**非破坏性种子合并**（`seed_once`：仅补全共享目录中尚不存在的文件，绝不覆盖已有存档或金手指），再通过嵌套绑定挂载映射到数据卡统一的 `Saves/` 与 `Cheats/`，实现多前端之间存档与金手指真正互通。
+            * 修复 POSIX `sh` 下 `copy_tree_missing` 递归遍历目录时的变量覆盖问题，改用子 Shell 隔离并增加递归深度上限（`<= 8`），彻底避免同级/深层目录漏拷。
+          * **修复拷入旧时间戳前端文件夹无法自动识别的问题（`baseos-frontend-compat`）**：
+            * `.baseos/compat.scan-state` 升级至 `frontend-compat-api=6`，缓存中除 API 版本外同步记录 `Frontends/*` 排序后的目录名签名，不再只依赖目录修改时间（`-nt`）判断。
+            * 解决在 Windows/FAT32 下拷入保留旧修改时间的前端目录（或存在时钟偏差）时被跳过扫描的问题；从旧版升级后首次开机自动重扫一次，平时目录未变时直接跳过，不影响冷启动速度。
+          * **修复 H700 摇杆机型诊断页按键测试（`baseos-control-center`）**：
+            * 根据 `evdev` 能力位自动识别 Anbernic H700 偏移轴布局（`ABS_Z`/`ABS_RX` 映射左摇杆、`ABS_RY`/`ABS_RZ` 映射右摇杆，并保留标准 `ABS_X/Y/RX/RY` 兼容），通过 `EVIOCGABS` 动态读取各轴中心点与量程，适配双摇杆与单摇杆 H700 机型。
+            * 加入 **35% 进入 / 21% 退出** 滞回死区，仅在按键测试页上报摇杆事件并在进入页面时重置状态，消除静止漂移与松手回中误触发。
+            * 正确将 H700 实机键码 `BTN_TR2`（`0x139`）与 `BTN_MODE`（`0x13c`）映射为 **L3 / R3**（同时兼容标准 `BTN_THUMBL`/`BTN_THUMBR`），并避免热键录制页误将 R3 识别为取消键。
+          * **构建与测试改进**：
+            * 测试工作流支持通过 `target` 按需构建任意单款 H700 机型测试包；QEMU 启动冒烟测试内存从 `512 MB` 提升至 `1024 MB`，避免大体积 rootfs 解压 initramfs 时报 `write error`。
 
           ### 完整核心特性回顾
 
@@ -407,17 +410,17 @@ jobs:
 
           #### 2. 多前端架构与路径调度（BaseOS-MultiFrontend 专属）
           * **统一多前端管理与兼容层（`baseos-frontend-manager` / `baseos-frontend-paths` / `baseos-frontend-compat` / `frontend-session`）**：
-            * 支持在 TF 卡上共存多个前端及多套独立配置 Profile，自动创建并默认共享 `Games/`、`Saves/`、`Bios/`、`Cheats/`、`Overlays/`、`Shaders/` 与核心库，同时隔离各配置私有数据。
+            * 支持在 TF 卡上共存多个前端及多套独立配置 Profile，首次刷卡与插卡自动创建并共享 `Frontends/`、`Games/`、`Saves/`、`Bios/`、`Cheats/`、`Overlays/`、`Shaders/` 与核心库，同时隔离各配置私有数据。
             * 路径清理采用 **LIFO 逆序卸载** 并支持局部残留容错，避免第三方前端退出残留句柄导致切回诊断页死循环。
 
           #### 3. 全机型控制中心、LED 控制与开机动画（BaseOS-MultiFrontend 专属）
-          * **全机型控制中心（`baseos-control-center`）**：中/英双语前端选择器、自定义开机快捷键、配置/前端管理、系统诊断页、全按键/摇杆测试页与一键重启进入 USB 大容量存储模式（默认开机按住 `L1`/`R1` 进入前端选择器，按住 `MENU` 进入 USB 存储模式）。
+          * **全机型控制中心（`baseos-control-center`）**：中/英双语前端选择器、自定义开机启动快捷键（`selector_key`，默认 `L1,R1`）、配置/前端管理、系统诊断页、全按键/摇杆测试页与一键进入 USB 大容量存储模式（支持拔线或长按 START 自动退出并重启）。
           * **独立三灯控制工具（`/usr/sbin/baseos-led`）**：支持独立或并发控制电源绿灯（`work`）、低电量红灯（`lowpwr`）与 AXP2202 橙色充电灯（`chg`），包含软件/硬件呼吸与闪烁模式。
           * **60fps GBA BIOS 开机动画（`baseos-boot-anim`）与早期背光压黑**：预计算 LUT 液晶滤镜与 48 kHz 立体声音频，配合 `512 ms` 充电模式长按开机与无闪烁亮屏同步。
 
           ### 刷机与升级说明
           * **首次刷机**：下载对应机型的 `BaseOS-MultiFrontend-<机型>-${version}.img.zip`，解压后写入 TF1；首次开机扩容后会自动建好 `Frontends/` 与全部共享目录。
-          * **已有 BaseOS A/B 卡升级**：下载对应机型的 `BaseOS-MultiFrontend-<机型>-${version}.bosupd` 放到活动数据卡根目录，开机即可自动完成 A/B 槽位升级并保留游戏、存档与前端配置。
+          * **已有 BaseOS A/B 卡升级**：下载对应机型的 `BaseOS-MultiFrontend-<机型>-${version}.bosupd` 放到活动数据卡根目录，开机即可自动完成 A/B 槽位升级并保留游戏、存档与前端配置（从旧版升级后会自动触发一次前端目录重扫，无需手动清理缓存）。
 
           ---
 
@@ -430,16 +433,19 @@ jobs:
 
           > Each model includes both a **full flashable image (`.img.zip`)** and an **A/B system upgrade package (`.bosupd`, carrying freshly built native loader boot files)**.
 
-          ### What's New Since v1.6.0.3
-          * **Customizable Boot Selector Hotkey (`selector_key`)**:
-            * Added a **Boot hotkey** row in the Control Center (`baseos-control-center`): press **A** to capture any physical GPIO button, **Left / Right** to cycle presets, **START** to reset to `L1,R1`, and **MENU** to cancel capture.
-            * Persists `selector_key` in TF1 `baseos.conf` (1–4 comma-separated GPIO tokens, defaulting to `L1,R1`; rejects `MENU` reserved for USB storage mode and non-GPIO analog inputs).
-            * Reordered `rcS` and updated `boot-selector-held` to sample configured GPIO keys with zero added boot delay and no timeout stall if a configured button is absent on another H700 model.
-          * **Automatic Creation of `Frontends/` and All Shared Directories**:
-            * Both first-boot storage expansion (`expand-storage`) and mounted card startup (`frontend-session`, covering both TF1 and newly inserted blank TF2 cards) now automatically create `Frontends/`, `Games/`, `Saves/`, `Bios/`, `Cheats/`, `Overlays/`, and `Shaders/` with zero overhead once present.
-          * **USB Storage Mode Exit & Reboot on Cable Unplug or START Hold**:
-            * Displays clear on-screen instructions: `USB STORAGE: UNPLUG OR HOLD START TO REBOOT` (or `USB STORAGE FAILED: HOLD START TO REBOOT` on failure).
-            * Unplugging the USB cable after host/cable connection has been observed (0.5 s debounce) or holding **START** for ~1.5 s displays `EXITING USB STORAGE: REBOOTING` and invokes `baseos-reboot` to cleanly unbind UDC, flush, and reboot.
+          ### What's New Since v1.6.0.4
+          * **Cross-Frontend Sharing for Bundled Saves & Cheats (`baseos-frontend-paths`)**:
+            * Frontends shipping their own `Saves/`, `Cheats/`, or nested `System/Cheats/` directories now perform a one-time **non-destructive seed merge** (`seed_once`, copying only missing files without overwriting existing shared saves/cheats) followed by nested bind-mounts onto the card-wide `Saves/` and `Cheats/` trees.
+            * Fixed POSIX `sh` recursion variable clobbering in `copy_tree_missing` via subshell isolation and a recursion depth cap (`<= 8`), preventing skipped sibling or nested subdirectories.
+          * **Reliable Detection of Backdated / Copied Frontend Folders (`baseos-frontend-compat`)**:
+            * Bumped `.baseos/compat.scan-state` to `frontend-compat-api=6` and added a sorted `Frontends/*` directory-name signature alongside mtime checks.
+            * Fixes frontends copied from Windows/FAT32 with older preserved timestamps (or under RTC clock skew) being skipped on boot; upgrades trigger one automatic rescan, while normal boots with unchanged directories still skip scanning immediately.
+          * **H700 Analog Stick & L3/R3 Button Test Fix (`baseos-control-center`)**:
+            * Auto-detects the shifted Anbernic H700 `ANBERNIC-keys` axis layout (`ABS_Z`/`ABS_RX` for Left stick, `ABS_RY`/`ABS_RZ` for Right stick) while preserving standard `ABS_X/Y/RX/RY` gamepad support, querying per-axis range and center via `EVIOCGABS` across both dual-stick and single-stick H700 handhelds.
+            * Added a **35% enter / 21% exit** hysteresis deadzone, emitting stick events only on the Button Test page and resetting latched state on entry to eliminate idle drift and return-to-center jitter.
+            * Mapped H700 `BTN_TR2` (`0x139`) and `BTN_MODE` (`0x13c`) to **L3 / R3** (alongside standard `BTN_THUMBL`/`BTN_THUMBR`) and prevented R3 from accidentally cancelling hotkey capture.
+          * **Build & CI Improvements**:
+            * Added `target` model selection to the single-model test workflow and raised QEMU smoke-test RAM from `512 MB` to `1024 MB` to prevent initramfs tmpfs `write error` on larger rootfs builds.
 
           ### Core Feature Highlights
 
@@ -450,17 +456,17 @@ jobs:
 
           #### 2. Multi-Frontend Architecture & Path Management (BaseOS-MultiFrontend)
           * **Unified Frontend Manager & Compatibility Layer (`baseos-frontend-manager` / `baseos-frontend-paths` / `baseos-frontend-compat` / `frontend-session`)**:
-            * Run multiple frontends and per-profile configurations side by side while automatically provisioning and sharing `Games/`, `Saves/`, `Bios/`, `Cheats/`, `Overlays/`, `Shaders/`, and cores with isolated private userdata.
+            * Run multiple frontends and per-profile configurations side by side while automatically provisioning and sharing `Frontends/`, `Games/`, `Saves/`, `Bios/`, `Cheats/`, `Overlays/`, `Shaders/`, and cores with isolated private userdata.
             * **LIFO unmount ordering** with partial-cleanup recovery prevents diagnostics-screen loops from lingering third-party frontend handles.
 
           #### 3. All-Models Control Center, LED CLI & Boot Animation (BaseOS-MultiFrontend)
-          * **Control Center (`baseos-control-center`)**: Bilingual (Chinese / English) frontend selector, customizable boot selector hotkey, profile/package manager, system diagnostics, full gamepad/stick tester, and one-click reboot into USB Mass Storage mode (hold `L1`/`R1` by default for selector, `MENU` for USB storage).
+          * **Control Center (`baseos-control-center`)**: Bilingual (Chinese / English) frontend selector, customizable boot selector hotkey (`selector_key`, default `L1,R1`), profile/package manager, system diagnostics, full gamepad/stick tester, and USB Mass Storage mode with auto-reboot on cable unplug or START hold.
           * **Independent 3-LED Control CLI (`/usr/sbin/baseos-led`)**: Independent or concurrent control of green (`work`), red (`lowpwr`), and AXP2202 orange (`chg`) LEDs with software/hardware blink and breathe modes.
           * **60fps GBA BIOS Boot Animation (`baseos-boot-anim`) & Early Backlight Deferral**: Precomputed LUT LCD shaders, 48 kHz stereo ALSA audio, 512 ms charger-mode power-on, and flicker-free backlight wake.
 
           ### Flashing & Upgrading
           * **Fresh install**: Download `BaseOS-MultiFrontend-<model>-${version}.img.zip`, extract, and flash to TF1; first-boot expansion automatically creates `Frontends/` and all shared directories.
-          * **A/B upgrade on an existing BaseOS card**: Copy `BaseOS-MultiFrontend-<model>-${version}.bosupd` to the root of your active data card and power on; BaseOS updates the inactive slot automatically while preserving games, saves, and frontend configs.
+          * **A/B upgrade on an existing BaseOS card**: Copy `BaseOS-MultiFrontend-<model>-${version}.bosupd` to the root of your active data card and power on; BaseOS updates the inactive slot automatically while preserving games, saves, and frontend configs (and automatically rescans `Frontends/` once on first boot).
           EOF
           sed "s/\${version}/${version}/g" RELEASE_NOTES.md.in > RELEASE_NOTES.md
           ls -lh release-assets/
