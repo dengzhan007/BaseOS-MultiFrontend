@@ -80,8 +80,9 @@ replacing the boot-resource artwork separately.
 | installing the fast native boot loader | `SPEEDING UP BOOT` | none |
 | boot areas written but not verified | `BOOT UPDATE FAILED: KEEP POWER ON` | none |
 | preparing the USB storage gadget | `STARTING USB STORAGE` | none |
-| user storage exported over USB | `USB STORAGE: EJECT BEFORE RESTART` | none |
-| USB storage cannot bind | `USB STORAGE FAILED: POWER OFF` | none |
+| user storage exported over USB | `USB STORAGE: UNPLUG OR HOLD START TO REBOOT` | none |
+| USB storage cannot bind | `USB STORAGE FAILED: HOLD START TO REBOOT` | none |
+| exiting USB storage to reboot | `EXITING USB STORAGE: REBOOTING` | none |
 
 System-update progress uses its own 0–98 scale so the bar moves steadily across
 the full update instead of starting halfway across: 0 to 60 covers writing the
