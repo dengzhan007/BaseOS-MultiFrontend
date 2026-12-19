@@ -37,10 +37,10 @@
 #define CONFIG_SAVE "/usr/sbin/baseos-config-save"
 #define FONT "/usr/share/baseos/boot.ttf"
 #define CJK_FONT "/usr/share/baseos/boot-cjk.ttc"
-#define TEST_AXIS_LX (KEY_MAX + 1)
-#define TEST_AXIS_LY (KEY_MAX + 2)
-#define TEST_AXIS_RX (KEY_MAX + 3)
-#define TEST_AXIS_RY (KEY_MAX + 4)
+#define TEST_AXIS_LX BASEOS_TEST_AXIS_LX
+#define TEST_AXIS_LY BASEOS_TEST_AXIS_LY
+#define TEST_AXIS_RX BASEOS_TEST_AXIS_RX
+#define TEST_AXIS_RY BASEOS_TEST_AXIS_RY
 
 typedef struct {
     char id[64], label[LABEL], package[64], profile[64];
@@ -160,15 +160,15 @@ static int open_inputs(void)
             (bit_set(absbits, ABS_HAT0X) || bit_set(absbits, ABS_HAT0Y));
         has_axis_input = ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(absbits)), absbits) >= 0 &&
             (bit_set(absbits, ABS_X) || bit_set(absbits, ABS_Y) ||
-             bit_set(absbits, ABS_RX) || bit_set(absbits, ABS_RY));
+             bit_set(absbits, ABS_Z) || bit_set(absbits, ABS_RX) ||
+             bit_set(absbits, ABS_RY) || bit_set(absbits, ABS_RZ));
         if (!has_key_input && !has_hat_input && !has_axis_input) {
             close(fd);
             continue;
         }
         Input *input = &inputs[input_count++];
+        memset(input, 0, sizeof(*input));
         input->fd = fd;
-        input->state.hat_x = 0;
-        input->state.hat_y = 0;
         struct input_absinfo absinfo;
         if (bit_set(absbits, ABS_HAT0X) &&
             ioctl(fd, EVIOCGABS(ABS_HAT0X), &absinfo) == 0)
@@ -176,6 +176,28 @@ static int open_inputs(void)
         if (bit_set(absbits, ABS_HAT0Y) &&
             ioctl(fd, EVIOCGABS(ABS_HAT0Y), &absinfo) == 0)
             input->state.hat_y = absinfo.value;
+        if (has_axis_input) {
+            /* Anbernic H700 ANBERNIC-keys (ABS=0x3003c) omits ABS_X/ABS_Y and
+             * reports Left stick on ABS_Z/ABS_RX and Right stick on ABS_RY/ABS_RZ. */
+            int shifted_h700 = !bit_set(absbits, ABS_X) && !bit_set(absbits, ABS_Y) &&
+                (bit_set(absbits, ABS_Z) || bit_set(absbits, ABS_RZ));
+            int axis_codes[4] = {
+                shifted_h700 ? ABS_Z : ABS_X,
+                shifted_h700 ? ABS_RX : ABS_Y,
+                shifted_h700 ? ABS_RY : ABS_RX,
+                shifted_h700 ? ABS_RZ : ABS_RY
+            };
+            for (int a = 0; a < 4; ++a) {
+                if (!bit_set(absbits, axis_codes[a])) continue;
+                if (ioctl(fd, EVIOCGABS(axis_codes[a]), &absinfo) == 0)
+                    baseos_init_stick_axis(&input->state.axes[a], axis_codes[a],
+                                           absinfo.minimum, absinfo.maximum,
+                                           absinfo.flat);
+                else
+                    baseos_init_stick_axis(&input->state.axes[a], axis_codes[a],
+                                           -4096, 4096, 0);
+            }
+        }
     }
     closedir(dir);
     return input_count;
@@ -1254,7 +1276,6 @@ static const char *input_key_name(int key)
         case BTN_TL: return "Select";
         case BTN_TR: return "Start";
         case BTN_TL2: return "Menu";
-        case BTN_TR2: return "Extra trigger";
         case BTN_SOUTH: return "A";
         case BTN_EAST: return "B";
         /* The vendor DT wires the printed X to BTN_NORTH and the printed Y to
@@ -1262,8 +1283,9 @@ static const char *input_key_name(int key)
          * or the prompts send the user to the wrong button. */
         case BTN_NORTH: return "X";
         case BTN_C: return "Y";
-        case BTN_MODE: return "Mode";
+        case BTN_TR2:
         case BTN_THUMBL: return "L3 / Left stick click";
+        case BTN_MODE:
         case BTN_THUMBR: return "R3 / Right stick click";
         case TEST_AXIS_LX: return "Left stick X axis";
         case TEST_AXIS_LY: return "Left stick Y axis";
@@ -1649,10 +1671,10 @@ static void render_button_test(void)
     /* Analog sticks and their push buttons are shown even on models without
      * physical sticks, so the same page documents the full H700 control set. */
     draw_stick(left_stick_x, stick_y, "L3 / LEFT STICK",
-               last_tested_key == BTN_THUMBL ||
+               baseos_is_l3_key(last_tested_key, h700_keys) ||
                last_tested_key == TEST_AXIS_LX || last_tested_key == TEST_AXIS_LY);
     draw_stick(right_stick_x, stick_y, "R3 / RIGHT STICK",
-               last_tested_key == BTN_THUMBR ||
+               baseos_is_r3_key(last_tested_key, h700_keys) ||
                last_tested_key == TEST_AXIS_RX || last_tested_key == TEST_AXIS_RY);
 
     draw_footer(ui_chinese ?
@@ -1722,13 +1744,9 @@ static int next_key(int timeout_ms)
         while (read(inputs[i].fd, &ev, sizeof(ev)) == sizeof(ev)) {
             if (ev.type == EV_KEY) note_key_event(ev.code, ev.value);
             if (ev.type == EV_ABS) {
-                switch (ev.code) {
-                case ABS_X: return TEST_AXIS_LX;
-                case ABS_Y: return TEST_AXIS_LY;
-                case ABS_RX: return TEST_AXIS_RX;
-                case ABS_RY: return TEST_AXIS_RY;
-                default: break;
-                }
+                int stick_key = baseos_map_stick_event(&inputs[i].state,
+                                                       ev.code, ev.value);
+                if (stick_key >= 0 && page_diagnostics == 2) return stick_key;
             }
             int key = baseos_map_input_event(&inputs[i].state,
                                              ev.type, ev.code, ev.value);
@@ -1910,6 +1928,8 @@ static void handle_diagnostics_key(int key)
                 page_diagnostics = 2;
                 last_tested_key = -1;
                 last_select_ms = 0;
+                for (int i = 0; i < input_count; ++i)
+                    baseos_reset_stick_state(&inputs[i].state);
                 set_status("Press buttons and move sticks; hold SELECT then START to exit");
             } else {
                 request_usb_storage_mode();
@@ -1947,7 +1967,7 @@ static void handle_diagnostics_key(int key)
     } else if (page_diagnostics == 3) {
         handle_text_entry_key(key);
     } else if (page_diagnostics == 4) {
-        if (key == BTN_TL2 || key == BTN_MODE) {
+        if (key == BTN_TL2 || (!h700_keys && key == BTN_MODE)) {
             page_diagnostics = 0;
             set_status("Cancelled");
         } else {
