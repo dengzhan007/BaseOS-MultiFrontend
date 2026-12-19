@@ -1,19 +1,19 @@
 # BaseOS-MultiFrontend 使用与特性文档
 
-> **当前版本：** `v1.6.0.3`（基于上游 [BaseOS](https://github.com/pvaibhav/BaseOS) v1.6.0 增强）
+> **当前版本：** `v1.6.0.5`（基于上游 [BaseOS](https://github.com/pvaibhav/BaseOS) v1.6.0 增强）
 > **支持机型：** 全 11 款 Anbernic H700 掌机（`rg28xx`、`rg34xx`、`rg34xxsp`、`rg35xxplus`、`rg35xxh`、`rg35xxpro`、`rg35xxsp`、`rg40xxh`、`rg40xxv`、`rgcubexx`、`rgsp`）
 > **发行版下载：** [BaseOS-MultiFrontend Releases](https://github.com/dengzhan007/BaseOS-MultiFrontend/releases/latest)
 
 ## 1. 版本定位与核心增强
 
-BaseOS-MultiFrontend 保留了上游 BaseOS 轻量、极速、基于 BusyBox 的系统底座设计，并在不修改第三方前端源码的前提下，面向全 11 款 H700 掌机补充了多前端管理、60fps 开机动画、三路独立 LED 控制接口、启动与关机可靠性优化等特性：
+BaseOS-MultiFrontend 保留了上游 BaseOS 轻量、极速、基于 BusyBox 的系统底座设计，并在不修改第三方前端源码的前提下，面向全 11 款 H700 掌机补充了多前端管理、跨前端存档与金手指共享、自定义启动快捷键、60fps 开机动画、三路独立 LED 控制接口、启动与关机可靠性优化等特性：
 
 | 维度 | 上游 BaseOS | BaseOS-MultiFrontend |
 |---|---|---|
-| 前端管理 | 默认单前端启动 | 支持 `Frontends/<id>/` 多前端共存、热切与开机选择器 |
+| 前端管理 | 默认单前端启动 | 支持 `Frontends/<id>/` 多前端共存、热切、自定义开机选择器快捷键与目录名签名缓存 |
 | 多配置 Profile | 由前端自行处理 | 同一前端可建立多个独立 Profile，隔离收藏/设置/即时存档 |
-| 目录兼容与共享 | 依赖前端自带目录结构 | 自动结构发现 + 零修改路径映射，统一共享 `Games/`、`Saves/`、`Bios/` 等 |
-| 控制中心与诊断 | 基础诊断页 | 全 11 款机型适配的图形控制中心（中/英文切换、按键/摇杆测试、USB 存储入口） |
+| 目录兼容与共享 | 依赖前端自带目录结构 | 自动创建标准目录 + 零修改路径映射，统一共享 `Games/`、`Saves/`、`Bios/`、`Cheats/` 等（含前端内置存档/金手指非破坏性合并共享） |
+| 控制中心与诊断 | 基础诊断页 | 全 11 款机型适配的图形控制中心（中/英文切换、启动快捷键录制、H700 摇杆与 L3/R3 按键测试、USB 存储自动退出重启） |
 | 开机动画与背光同步 | 仅支持静态启动图与 WAV 音效 | 内置 `baseos-boot-anim` 60fps 开机动画与 ALSA 音频播放器，配合 loader 压黑与统一亮屏 |
 | 指示灯控制接口 | 仅内核固定策略 | 新增 `/usr/sbin/baseos-led`，三路独立控制电源绿灯、低电量红灯与橙色充电灯（均支持常亮/熄灭/闪烁/呼吸/自动） |
 | 启动与关机优化 | v1.6.0 原生快启与无黑屏重启/关机 | 首帧前 `/data` 只读挂载、首帧后 2s 延迟后台服务、512ms 充电模式长按开机与关机安全卸载 |
@@ -47,8 +47,8 @@ BaseOS-MultiFrontend 保留了上游 BaseOS 轻量、极速、基于 BusyBox 的
 
 1. 解压 `.img.zip` 得到 `.img` 文件。
 2. 使用 balenaEtcher、Rufus 或 `dd` 将 `.img` 写入 **TF1**（刷写会清空整张 TF1 卡，请提前备份）。
-3. 将 TF1 插回掌机开机。首次启动会自动扩容可见的 `BASEOS` 数据分区，等待完成后再关机。
-4. **刷写后不要重新格式化 TF1**。之后即可将前端和 ROM 放入 TF1 的可见分区，或插入一张格式化为 FAT32（NextUI 亦支持 exFAT）的 TF2 数据卡（检测到可用 TF2 时优先使用 TF2）。
+3. 将 TF1 插回掌机开机。首次启动会自动扩容可见的 `BASEOS` 数据分区并创建 `Frontends/` 与全部共享目录，等待完成后再关机。
+4. **刷写后不要重新格式化 TF1**。之后即可将前端和 ROM 放入 TF1 的可见分区，或插入一张格式化为 FAT32（NextUI 亦支持 exFAT）的 TF2 数据卡（检测到可用 TF2 时优先使用 TF2，空白 TF2 挂载后也会自动创建标准目录）。
 
 ### 2.3 无损 A/B 升级（`.bosupd`）
 
@@ -62,7 +62,7 @@ BaseOS-MultiFrontend 保留了上游 BaseOS 轻量、极速、基于 BusyBox 的
 
 ### 3.1 推荐目录结构
 
-在数据卡根目录新建 `Frontends/`，每个前端独立放在 `Frontends/<自定义名称>/` 下，**保留完整解压目录及隐藏文件夹**（例如 `.system/`）：
+首次刷卡扩容或挂载空白 TF2 时，BaseOS 会自动在数据卡根目录建好 `Frontends/` 与全部共享目录。每个前端独立放在 `Frontends/<自定义名称>/` 下，**保留完整解压目录及隐藏文件夹**（例如 `.system/`）：
 
 ```text
 <数据卡根目录>/
@@ -80,6 +80,7 @@ BaseOS-MultiFrontend 保留了上游 BaseOS 轻量、极速、基于 BusyBox 的
 ```
 
 > 仍完全兼容传统的“单前端直接放卡根目录”布局，BaseOS 会通过同一套结构识别器自动发现并启动。
+> `.baseos/compat.scan-state`（`frontend-compat-api=6`）会同步记录 `Frontends/*` 目录名签名，因此在 Windows/FAT32 下拷入保留旧修改时间的前端目录也能在下次开机自动识别；平时目录未变化时直接跳过扫描，不影响启动速度。
 
 ### 3.2 常见前端放置说明
 
@@ -95,8 +96,8 @@ BaseOS-MultiFrontend 保留了上游 BaseOS 轻量、极速、基于 BusyBox 的
 | 目录类别 | 是否跨前端/Profile 共享 | 说明 |
 |---|---|---|
 | `Games/`（ROMs） | 共享 | 自动映射不同前端的 `Roms/`、`ROMs/`、`roms/` 等目录名 |
-| `Saves/`（电池存档） | 共享 | 跨前端延续游戏存档 |
-| `Bios/`、`Cheats/`、`Overlays/`、`Shaders/` | 默认共享 | 可通过 Profile 映射配置设为私有 |
+| `Saves/`（电池存档） | 共享 | 跨前端延续游戏存档；前端程序目录内自带的 `Saves/` 会先做一次非破坏性种子合并（`seed_once`，不覆盖已有文件）再嵌套挂载到共享目录 |
+| `Bios/`、`Cheats/`、`Overlays/`、`Shaders/` | 默认共享 | 前端自带的 `Cheats/` 与 `System/Cheats/` 同样会自动 `seed_once` 合并后共享；可通过 Profile 映射配置设为私有 |
 | 收藏、最近游玩、前端设置、即时存档 | 按 Profile 隔离 | 互不覆盖，删除单个 Profile 不影响程序和 `Games/`、`Saves/` |
 
 更细粒度的 `*_target`、`share_*`、`shared_map` 高级路径映射规则，参见 [多前端详细路径映射与技术说明](RG34XX-MULTI-FRONTEND-USER-GUIDE.md#5-路径映射规则)。
@@ -108,23 +109,24 @@ BaseOS-MultiFrontend 保留了上游 BaseOS 轻量、极速、基于 BusyBox 的
 | 开机操作 | 效果 |
 |---|---|
 | 不按任何组合键 | 直接启动已设定的默认前端 |
-| 按住 **L1 或 R1**（任选其一，不要同时按） | 进入 **前端选择器 / 控制中心** |
-| 按住 **MENU**（优先级最高） | 进入 **USB 大容量存储模式**，连接电脑读写 TF 卡 |
+| 按住 **L1 或 R1**（默认，可通过 `selector_key` 自定义） | 进入 **前端选择器 / 控制中心** |
+| 按住 **MENU**（优先级最高，不可被 `selector_key` 占用） | 进入 **USB 大容量存储模式**，连接电脑读写 TF 卡 |
 
 ### 4.2 前端选择器按键
 
 | 按键 | 功能 |
 |---|---|
-| 方向键 上 / 下 | 选择前端或 Profile |
-| **A** | 临时启动所选前端（不修改默认启动项） |
-| **START** | 将所选条目设为默认前端并立即启动 |
+| 方向键 上 / 下 | 选择前端、Profile 或设置项 |
+| **A** | 临时启动所选前端（不修改默认启动项）；在 **启动快捷键 / Boot hotkey** 行按 **A** 进入按键录制 |
+| 方向键 左 / 右 | 在 **启动快捷键 / Boot hotkey** 行快速切换常用预设 |
+| **START** | 将所选条目设为默认前端并立即启动；在 **启动快捷键 / Boot hotkey** 行一键恢复默认 `L1,R1` |
 | **SELECT** | 启用 / 停用当前条目 |
 | **Y** | 重命名当前配置 Profile |
 | **R1** | 重命名当前前端程序包 |
 | **L1** | 删除当前配置 Profile（保留程序包与 `Games/`、`Saves/`） |
 | **X** | 删除整个前端程序包（保留 `Games/`、`Saves/`） |
 
-控制中心同时内置**诊断与维护页面**：可在页面内按 **L1** 切换中/英文，支持全按键与摇杆实时测试、系统信息查看以及一键重启进入 USB 存储模式。
+控制中心同时内置**诊断与维护页面**：可在页面内按 **L1** 切换中/英文，支持全按键、H700 左右摇杆（含 35%/21% 滞回死区与 L3/R3 实机键码适配）实时测试、系统信息查看以及一键重启进入 USB 存储模式。
 
 ## 5. 开机动画（`baseos-boot-anim`）
 
@@ -236,12 +238,14 @@ hostname=my-handheld
 mdns=true
 ssh_password=root
 headphone_pop_fix=false
+selector_key=L1,R1
 ```
 
 - **`hostname`**：局域网主机名，默认为机型标识（如 `rg34xx`）。
 - **`mdns`**：是否启用 `<hostname>.local` 局域网解析，默认 `true`。
 - **`ssh_password`**：SSH/SFTP 登录密码，留空默认 `root`（明文存储，请勿使用重要密码）。
 - **`headphone_pop_fix`**：设为 `true` 尝试启用耳机退出爆音修复（默认 `false`，开启可能略微增加亮屏功耗；扬声器爆音修复始终开启）。
+- **`selector_key`**：开机进入前端选择器的物理 GPIO 快捷键，默认 `L1,R1`（支持 1–4 个逗号分隔的物理按键，自动拒绝保留给 USB 存储模式的 `MENU` 键与非 GPIO 摇杆输入；也可以直接在控制中心的 **启动快捷键 / Boot hotkey** 行按 **A** 录制保存）。
 
 ## 8. 启动优化、USB 访问与排障
 
@@ -254,8 +258,8 @@ headphone_pop_fix=false
 
 ### 8.2 USB 访问
 
-- **ADB 调试**：开机前插好支持数据传输的 USB-C 线，系统启动完成后即可通过 `adb shell` 连接。
-- **USB 大容量存储**：按住 **MENU** 并插线开机（或从控制中心诊断页进入），直到屏幕显示 `USB STORAGE: EJECT BEFORE RESTART`。传完文件后先在电脑安全弹出再重启掌机。
+- **ADB / `ewdb` 调试**：开机前插好支持数据传输的 USB-C 线，系统启动完成后即可通过调试桥连接。
+- **USB 大容量存储**：按住 **MENU** 并插线开机（或从控制中心诊断页进入），屏幕会显示 `USB STORAGE: UNPLUG OR HOLD START TO REBOOT`（失败时显示 `USB STORAGE FAILED: HOLD START TO REBOOT`）。传完文件在电脑安全弹出后，**直接拔出数据线**（0.5 秒消抖）或**长按 START 约 1.5 秒**，屏幕提示 `EXITING USB STORAGE: REBOOTING` 并自动安全解绑、落盘并重启。
 
 ### 8.3 常见日志位置
 
@@ -275,6 +279,23 @@ headphone_pop_fix=false
 - [Mesa PanVK Vulkan 支持说明](13-vulkan.md)
 
 ## 10. 更新日志（Changelog）
+
+### v1.6.0.5
+- **跨前端共享内置存档与金手指（`baseos-frontend-paths`）**：
+  - 对前端目录自带的 `Saves/`、`Cheats/` 及嵌套 `System/Cheats/`，启动前先执行一次非破坏性种子合并（`seed_once`，仅补全缺失文件、不覆盖共享目录已有文件），再通过嵌套绑定挂载映射到数据卡统一的 `Saves/` 和 `Cheats/`。
+  - 修复 POSIX `sh` 下 `copy_tree_missing` 递归目录时的局部变量覆盖问题，改用子 Shell 隔离并增加深度上限（`<= 8`），避免同级或深层目录漏拷。
+- **修复旧时间戳前端文件夹漏扫（`baseos-frontend-compat`）**：
+  - `.baseos/compat.scan-state` 升级至 `frontend-compat-api=6`，记录 `Frontends/*` 排序目录名签名，不再只依赖 mtime（`-nt`）；解决 Windows/FAT32 拷贝保留旧时间戳或时钟偏差导致无法识别前端的问题，升级后首次开机自动重扫一次，平时目录未变仍直接跳过。
+- **修复 H700 摇杆机型诊断页按键测试（`baseos-control-center`）**：
+  - 自动探测 Anbernic H700 偏移轴布局（`ABS_Z`/`ABS_RX` 左摇杆、`ABS_RY`/`ABS_RZ` 右摇杆，兼容标准 `ABS_X/Y/RX/RY`），通过 `EVIOCGABS` 动态读取各轴量程与中心点，适配双摇杆与单摇杆 H700 机型。
+  - 加入 35% 进入 / 21% 退出滞回死区，仅在按键测试页上报摇杆事件并在进入时重置状态，消除静止漂移与回中误触发。
+  - 将 H700 实机键码 `BTN_TR2`（`0x139`）与 `BTN_MODE`（`0x13c`）正确映射为 **L3 / R3**（兼容标准 `BTN_THUMBL`/`BTN_THUMBR`），并防止热键录制页误把 R3 当作取消键。
+- **构建与测试改进**：单机型测试工作流新增 `target` 机型选项；QEMU 启动冒烟测试内存从 `512 MB` 提升至 `1024 MB`，避免大体积 rootfs 解压 initramfs 报 `write error`。
+
+### v1.6.0.4
+- **自定义前端选择界面启动快捷键（`selector_key`）**：在控制中心新增 **启动快捷键 / Boot hotkey** 设置项（按 **A** 录制物理 GPIO 按键、**左 / 右** 切换预设、**START** 恢复默认 `L1,R1`、**MENU** 取消），持久化写入 TF1 `baseos.conf` 并采用零额外等待的通用 `gpio-keys` 采样，不影响冷启动速度。
+- **新刷卡与空白数据卡自动创建标准目录**：首次刷卡扩容（`expand-storage`）及挂载 TF1 / 空白 TF2 启动（`frontend-session`）时自动建好 `Frontends/` 与全部共享目录（`Games/`、`Saves/`、`Bios/`、`Cheats/`、`Overlays/`、`Shaders/`），已存在时零开销跳过。
+- **USB 大容量存储模式支持拔线 / 长按 START 自动退出并重启**：就绪提示更新为 `USB STORAGE: UNPLUG OR HOLD START TO REBOOT`，确认连接主机后拔线（0.5 秒消抖）或长按 **START** 约 1.5 秒自动调用 `baseos-reboot` 安全解绑、落盘并重启。
 
 ### v1.6.0.3
 - **同步上游 `pvaibhav/BaseOS` v1.6.0 正式版及 `#53` 热修（`7579356`）**：
