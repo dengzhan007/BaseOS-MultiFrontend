@@ -8,7 +8,7 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-SCRIPT="$HERE/overlay/usr/sbin/boot-selector-held"
+SCRIPT="$HERE/rootfs/overlay/usr/sbin/boot-selector-held"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 
@@ -155,14 +155,14 @@ expect_held menu-fallback 5 '' '' "$TMP/cfg-menu"
 # or a missing chmod in build-rootfs.sh makes that guard silently false: the
 # key detection never runs and the selector can never open. Assert all three
 # links in the chain so the failure cannot come back unnoticed.
-case "$(git -C "$HERE" ls-files -s overlay/usr/sbin/boot-selector-held 2>/dev/null \
+case "$(git -C "$HERE" ls-files -s rootfs/overlay/usr/sbin/boot-selector-held 2>/dev/null \
         | awk '{print $1}')" in
   100755|100755*) : ;;
   *) fail "boot-selector-held must be mode 100755 in git (rcS checks -x)" ;;
 esac
-grep -q 'boot-selector-held' "$HERE/build-rootfs.sh" \
+grep -q 'boot-selector-held' "$HERE/build/scripts/build-rootfs.sh" \
   || fail "build-rootfs.sh must mention boot-selector-held in chmod and guard lists"
-chmod_count=$(grep -c 'boot-selector-held' "$HERE/build-rootfs.sh" || true)
+chmod_count=$(grep -c 'boot-selector-held' "$HERE/build/scripts/build-rootfs.sh" || true)
 [ "$chmod_count" -ge 2 ] \
   || fail "build-rootfs.sh must chmod and guard boot-selector-held (found $chmod_count references)"
 echo "ok: boot-selector-held executable in git and in the rootfs packaging lists"

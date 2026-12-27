@@ -2,7 +2,7 @@
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-HELPER="$ROOT/overlay/usr/sbin/baseos-frontend-paths"
+HELPER="$ROOT/rootfs/overlay/usr/sbin/baseos-frontend-paths"
 TMP=${TMPDIR:-/tmp}/baseos-frontend-paths-test-$$
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 
