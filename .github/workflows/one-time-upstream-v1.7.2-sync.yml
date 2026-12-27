@@ -26,7 +26,7 @@ jobs:
           set -euo pipefail
           UPSTREAM_SHA=9544334f
           git remote add upstream https://github.com/pvaibhav/BaseOS.git
-          git fetch upstream main --tags
+          git fetch --no-tags upstream main
           git cat-file -e "${UPSTREAM_SHA}^{commit}"
           git config user.name "dengzhan007"
           git config user.email "42714657+dengzhan007@users.noreply.github.com"
