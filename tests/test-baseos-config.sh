@@ -347,7 +347,7 @@ audio="$(line_of '"/lib/modules/h700_speaker_amp.ko"')"
 services="$(line_of 'spawn_background_services(')"
 [ "$config" -lt "$audio" ] && [ "$audio" -lt "$services" ] || fail "audio configuration order"
 selector="$(line_of '/usr/sbin/boot-selector-held')"
-boot_anim="$(line_of '/usr/sbin/baseos-boot-anim "$BOOT_ANIM_DIR"')"
+boot_anim="$(line_of 'spawn_boot_anim(boot_anim_dir)')"
 [ "$config" -lt "$selector" ] && [ "$selector" -lt "$boot_anim" ] || fail "selector hotkey configuration order"
 [ "$charger" -lt "$storage" ] && [ "$storage" -lt "$config" ] && [ "$config" -lt "$services" ] \
 	|| fail "boot ordering"
