@@ -81,6 +81,7 @@ jobs:
 
       - name: Validate H700 multi-frontend logic
         run: |
+          sh ./tests/test-baseos-init.sh
           sh ./tests/test-frontend-adapters.sh
           sh ./tests/test-frontend-packages.sh
           sh ./tests/test-frontend-compat.sh
@@ -100,12 +101,12 @@ jobs:
           sh ./tests/test-panel-refresh.sh
 
       - name: Restore prepared RG34XX inputs
-        run: sh ./fetch-prepared.sh "$TARGET"
+        run: sh ./build/prepare/fetch-prepared.sh "$TARGET"
 
       - name: Calculate H700 audio cache key
         id: audio-key
         run: |
-          echo "stamp=$(python3 tools/audio_module.py stamp "$TARGET")" >> "$GITHUB_OUTPUT"
+          echo "stamp=$(python3 build/tools/audio_module.py stamp "$TARGET")" >> "$GITHUB_OUTPUT"
 
       - name: Restore H700 audio module cache
         id: audio-cache
@@ -126,77 +127,22 @@ jobs:
           # downloads (dropbear, curl, e2fsprogs, OpenSSH, ewdb, bash, avahi). Those
           # need the network and take most of an hour; the step below drops
           # only the binaries compiled from src/ and rebuilds those.
-          key: h700-tools-v3-${{ runner.os }}-${{ hashFiles('build-tools.sh', 'tools/tools-stamp.sh', 'tools/docker-platform.sh', 'tools/*.c', 'tools/*.h') }}
+          key: h700-tools-v4-${{ runner.os }}-${{ hashFiles('build/scripts/build-upstream-tools.sh', 'build/docker/Dockerfile') }}
           restore-keys: |
-            h700-tools-v3-
+            h700-tools-v4-
 
       - name: Build or reuse static H700 tools and framebuffer selector
-        env:
-          TOOLS_CACHE_HIT: ${{ steps.tools-cache.outputs.cache-hit }}
-        run: |
-          set -eu
-          expected_stamp="$(sh tools/tools-stamp.sh)"
-          valid=1
-          stale=0
-          if [ ! -x work/tools/busybox ] || [ ! -s work/tools/.stamp ] || [ ! -d work/tools/licenses ]; then
-            # Nothing usable was restored, not even through restore-keys.
-            valid=0
-          elif [ "$(cat work/tools/.stamp)" != "$expected_stamp" ]; then
-            # The cache matches this workflow and these pinned third-party
-            # versions, but an in-repo source changed. Keep the downloads and
-            # drop just the tools compiled from src/, so build-tools.sh rebuilds
-            # those and reuses everything else.
-            echo "In-repo tools are stale; rebuilding only the binaries from src/."
-            rm -f work/tools/fbsplash work/tools/baseos-control-center \
-                  work/tools/gptgrow work/tools/gptslot work/tools/axp-off \
-                  work/tools/charger-wait work/tools/boot-clock \
-                  work/tools/native-health work/tools/baseos-regs work/tools/baseos-boot-anim work/tools/baseos-led \
-                  work/tools/baseos-udevd work/tools/baseos-refresh-calibrate
-            # The dropped binaries must not be reported as a validated cache.
-            valid=0
-            stale=1
-          else
-            for tool in busybox bash dropbearmulti curl fbsplash baseos-control-center \
-              gptgrow gptslot charger-wait boot-clock native-health baseos-regs baseos-boot-anim baseos-led \
-              baseos-udevd baseos-refresh-calibrate axp-off e2fsck sftp-server ewdbd avahi-daemon; do
-              if [ ! -x "work/tools/$tool" ]; then
-                echo "cached tool missing: $tool"
-                valid=0
-                break
-              fi
-              description="$(file -b "work/tools/$tool")"
-              case "$description" in
-                *"ARM aarch64"*"statically linked"*) ;;
-                *)
-                  echo "cached tool is not a static AArch64 binary: $tool ($description)"
-                  valid=0
-                  break
-                  ;;
-              esac
-            done
-            [ -s work/tools/ca-certificates.crt ] || valid=0
-          fi
-
-          if [ "$valid" -eq 1 ]; then
-            echo "Reusing validated H700 static tools cache."
-          elif [ "$stale" -eq 1 ]; then
-            echo "Rebuilding the in-repo tools; the third-party ones stay cached."
-            sh ./build-tools.sh
-          else
-            echo "No usable H700 static tools cache; building everything from source."
-            rm -rf work/tools
-            sh ./build-tools.sh
-          fi
+        run: sh ./build/scripts/build-tools.sh
 
       - name: Save H700 static tools cache
         if: steps.tools-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: work/tools
-          key: h700-tools-v3-${{ runner.os }}-${{ hashFiles('build-tools.sh', 'tools/tools-stamp.sh', 'tools/docker-platform.sh', 'tools/*.c', 'tools/*.h') }}
+          key: h700-tools-v4-${{ runner.os }}-${{ hashFiles('build/scripts/build-upstream-tools.sh', 'build/docker/Dockerfile') }}
 
       - name: Build or reuse RG34XX audio modules
-        run: sh ./build-audio-module.sh "$TARGET"
+        run: sh ./build/scripts/build-h700-modules.sh "$TARGET"
 
       - name: Save H700 audio module cache
         if: steps.audio-cache.outputs.cache-hit != 'true'
@@ -212,23 +158,23 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: work/vulkan
-          key: h700-vulkan-v1-${{ hashFiles('build-vulkan.sh', 'vulkan/**') }}
+          key: h700-vulkan-v1-${{ hashFiles('build/scripts/build-vulkan.sh', 'drivers/vulkan/**') }}
 
       - name: Build or reuse Vulkan driver
-        run: sh ./build-vulkan.sh
+        run: sh ./build/scripts/build-vulkan.sh
 
       - name: Save H700 Vulkan driver cache
         if: steps.vulkan-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: work/vulkan
-          key: h700-vulkan-v1-${{ hashFiles('build-vulkan.sh', 'vulkan/**') }}
+          key: h700-vulkan-v1-${{ hashFiles('build/scripts/build-vulkan.sh', 'drivers/vulkan/**') }}
 
       - name: Build RG34XX root filesystem
-        run: sh ./build-rootfs.sh "$TARGET"
+        run: sh ./build/scripts/build-rootfs.sh "$TARGET"
 
       - name: QEMU userspace boot smoke test
-        run: sh ./test-boot-qemu.sh "$TARGET"
+        run: sh ./tests/integration/test-boot-qemu.sh "$TARGET"
 
       - name: Restore mainline U-Boot source cache for SPL
         id: uboot-cache
@@ -250,21 +196,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq clang lld
-          python3 -m pip install --quiet capstone unicorn
-          docker rm -f baseos-h700-mainline >/dev/null 2>&1 || true
-          docker run -d --name baseos-h700-mainline ubuntu:24.04 sleep infinity
-          docker exec baseos-h700-mainline bash -c "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gcc g++ make bison flex bc libssl-dev libgnutls28-dev device-tree-compiler python3 python3-setuptools swig python3-dev gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu >/dev/null"
           rm -rf "work/$TARGET/native-release"
-          python3 experiments/h700-boot-speed/native/build-release.py "$TARGET" "work/$TARGET/native-release"
-          docker rm -f baseos-h700-mainline >/dev/null 2>&1 || true
+          sh ./build/scripts/build-native-boot.sh "$TARGET"
 
       - name: Assemble and verify full RG34XX image
-        run: sh ./build-image.sh "$TARGET" --native-release "work/$TARGET/native-release/release"
+        run: sh ./build/scripts/build-image.sh "$TARGET" --native-release "work/$TARGET/native-release/release"
 
       - name: Build A/B system upgrade package
-        run: sh ./build-update.sh "$TARGET"
+        run: sh ./build/scripts/build-update.sh "$TARGET"
 
       - name: Assert upgrade package carries native boot files
         # A native device refuses a payload with no native-generation field.
@@ -285,7 +224,7 @@ jobs:
           echo "upgrade package native-generation: $native"
 
       - name: Verify upgrade package on a copied RG34XX image
-        run: sh ./test-update-roundtrip.sh "$TARGET"
+        run: sh ./tests/integration/test-update-roundtrip.sh "$TARGET"
 
       - name: Package test image and write provenance
         shell: bash
