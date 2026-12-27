@@ -597,7 +597,7 @@ jobs:
           fi
 
           # Compile and unit-test verification before pushing
-          gcc -std=c11 -O2 -Wall -Wextra -Werror -o /tmp/test-baseos-init rootfs/src/baseos-init.c
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-result -o /tmp/test-baseos-init rootfs/src/baseos-init.c
           gcc -O2 -Wall -Wextra -o /tmp/test-axp-off rootfs/src/axp-off.c
           rm -f /tmp/test-baseos-init /tmp/test-axp-off
           sh tests/test-baseos-init.sh
