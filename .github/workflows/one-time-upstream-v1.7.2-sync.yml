@@ -1,0 +1,614 @@
+name: One-time upstream BaseOS v1.7.2 sync
+
+on:
+  push:
+    branches:
+      - merge/upstream-v1.7.2
+    paths:
+      - .github/workflows/one-time-upstream-v1.7.2-sync.yml
+
+permissions:
+  contents: write
+
+jobs:
+  merge-upstream:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out merge branch
+        uses: actions/checkout@v4
+        with:
+          ref: merge/upstream-v1.7.2
+          fetch-depth: 0
+
+      - name: Three-way merge upstream v1.7.2 (9544334f) and resolve reviewed conflicts
+        shell: bash
+        run: |
+          set -euo pipefail
+          UPSTREAM_SHA=9544334f
+          git remote add upstream https://github.com/pvaibhav/BaseOS.git
+          git fetch upstream main --tags
+          git cat-file -e "${UPSTREAM_SHA}^{commit}"
+          git config user.name "dengzhan007"
+          git config user.email "42714657+dengzhan007@users.noreply.github.com"
+
+          git merge --no-ff --no-commit "$UPSTREAM_SHA" || true
+
+          # Category A: move our 4 C/H files from drivers/kernel-modules/ to rootfs/src/
+          for f in baseos-boot-anim.c baseos-control-center-input.h baseos-control-center.c baseos-led.c; do
+            mv "drivers/kernel-modules/$f" "rootfs/src/$f"
+            git rm -f --ignore-unmatch "drivers/kernel-modules/$f"
+            git add "rootfs/src/$f"
+          done
+
+          git add rootfs/overlay/usr/sbin/baseos-config-save \
+                  rootfs/overlay/usr/sbin/baseos-frontend-compat \
+                  rootfs/overlay/usr/sbin/baseos-frontend-discovery \
+                  rootfs/overlay/usr/sbin/baseos-frontend-manager \
+                  rootfs/overlay/usr/sbin/baseos-frontend-paths \
+                  rootfs/overlay/usr/sbin/boot-selector-held
+
+          # Category B: remove obsolete legacy top-level scripts replaced by v1.7.2 layout & baseos-init
+          git rm -f build-all.sh build-audio-module.sh build-stockmod.sh test-boot-qemu.sh overlay/etc/init.d/rcS
+
+          # Take upstream cleanly on containerized build & bootloader toolchain scripts
+          git checkout --theirs \
+            bootloader/native/build.py \
+            bootloader/native/capsule/build.py \
+            build/scripts/build-image.sh \
+            build/scripts/build-update.sh \
+            build/scripts/build-upstream-tools.sh \
+            build/tools/make-bootlogo.sh
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, subprocess
+
+          # 1. VERSION
+          Path("VERSION").write_text("1.7.2.0\n")
+
+          # 2. build/docker/Dockerfile — add font-wqy-zenhei to rootfs stage
+          p = Path("build/docker/Dockerfile")
+          s = p.read_text()
+          old = "FROM alpine:3.20 AS rootfs\nRUN apk add --no-cache binutils python3\n"
+          new = "FROM alpine:3.20 AS rootfs\nRUN apk add --no-cache binutils python3 font-wqy-zenhei\n"
+          assert old in s, "Dockerfile rootfs stage missing"
+          p.write_text(s.replace(old, new, 1))
+
+          # 3. build/tools/common.sh — add our 3 local C tools
+          p = Path("build/tools/common.sh")
+          s = p.read_text()
+          old = 'BASEOS_LOCAL_TOOLS="fbsplash gptgrow gptslot axp-off charger-wait boot-clock native-health baseos-init baseos-regs baseos-udevd baseos-refresh-calibrate"'
+          new = 'BASEOS_LOCAL_TOOLS="fbsplash baseos-control-center gptgrow gptslot axp-off charger-wait boot-clock native-health baseos-init baseos-regs baseos-boot-anim baseos-led baseos-udevd baseos-refresh-calibrate"'
+          assert old in s, "common.sh BASEOS_LOCAL_TOOLS missing"
+          p.write_text(s.replace(old, new, 1))
+
+          # 4. build/scripts/build-local-tools.sh
+          p = Path("build/scripts/build-local-tools.sh")
+          s = p.read_text()
+          old_fb = (
+              "  gcc -static -O2 $(pkg-config --cflags freetype2) -o /out/fbsplash /src/fbsplash.c \\\n"
+              "    $(pkg-config --static --libs freetype2)\n"
+              "  strip /out/fbsplash"
+          )
+          new_fb = (
+              "  gcc -static -O2 $(pkg-config --cflags freetype2) -o /out/fbsplash /src/fbsplash.c \\\n"
+              "    $(pkg-config --static --libs freetype2)\n"
+              "  strip /out/fbsplash\n"
+              "  gcc -std=c11 -static -O2 -Wall -Wextra -Werror $(pkg-config --cflags freetype2) \\\n"
+              "    -o /out/baseos-control-center /src/baseos-control-center.c \\\n"
+              "    $(pkg-config --static --libs freetype2)\n"
+              "  strip /out/baseos-control-center"
+          )
+          assert old_fb in s, "build-local-tools.sh fbsplash block missing"
+          s = s.replace(old_fb, new_fb, 1)
+
+          old_regs = "  gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /out/baseos-regs /src/baseos-regs.c\n"
+          new_regs = (
+              "  gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /out/baseos-regs /src/baseos-regs.c\n"
+              "  gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /out/baseos-boot-anim /src/baseos-boot-anim.c\n"
+              "  gcc -std=c11 -static -O2 -Wall -Wextra -Werror -o /out/baseos-led /src/baseos-led.c\n"
+          )
+          assert old_regs in s
+          s = s.replace(old_regs, new_regs, 1)
+
+          old_strip = "  strip /out/axp-off /out/charger-wait /out/boot-clock /out/native-health /out/baseos-init /out/baseos-regs /out/baseos-udevd /out/baseos-refresh-calibrate"
+          new_strip = "  strip /out/axp-off /out/charger-wait /out/boot-clock /out/native-health /out/baseos-init /out/baseos-regs /out/baseos-boot-anim /out/baseos-led /out/baseos-udevd /out/baseos-refresh-calibrate"
+          assert old_strip in s
+          s = s.replace(old_strip, new_strip, 1)
+          p.write_text(s)
+
+          # 5. build/scripts/build-rootfs.sh
+          p = Path("build/scripts/build-rootfs.sh")
+          s = p.read_text()
+          blocks = list(re.finditer(r'<<<<<<<[^\n]*\n(.*?)=======\n(.*?)>>>>>>>[^\n]*\n', s, re.S))
+          assert len(blocks) == 7, f"expected 7 conflict blocks in build-rootfs.sh, got {len(blocks)}"
+          rootfs_res = [
+              blocks[0].group(2),
+              blocks[1].group(2),
+              blocks[2].group(2),
+              '            "$R/usr/sbin/baseos-config" "$R/usr/sbin/baseos-config-save" "$R/usr/sbin/baseos-mdns" "$R/usr/sbin/h700-speaker-amp-load" \\\n'
+              '            "$R/usr/sbin/baseos-startup-sound" "$R/usr/sbin/baseos-wifi-init" \\\n',
+              '  for s in /init /etc/init.d/rcK /usr/sbin/frontend-session \\\n'
+              '           /usr/sbin/baseos-frontend-discovery /usr/sbin/baseos-frontend-compat \\\n'
+              '           /usr/sbin/baseos-frontend-manager /usr/sbin/baseos-frontend-paths \\\n'
+              '           /usr/sbin/baseos-control-center \\\n',
+              '           /usr/sbin/baseos-config /usr/sbin/baseos-config-save /usr/sbin/baseos-mdns /usr/sbin/h700-speaker-amp-load \\\n'
+              '           /usr/sbin/baseos-startup-sound /usr/sbin/baseos-wifi-init \\\n',
+              '      */busybox|*/bash|*/dropbearmulti|*/curl|*/fbsplash|*/baseos-control-center|*/gptgrow|*/gptslot|*/ldconfig|*/ldconfig.real|*/rtk_hciattach|*/sftp-server|*/ewdbd|*/axp-off|*/charger-wait|*/avahi-daemon|*/boot-clock|*/native-health|*/baseos-init|*/baseos-regs|*/baseos-boot-anim|*/baseos-led|*/baseos-udevd|*/baseos-refresh-calibrate|*/e2fsck) continue ;;\n',
+          ]
+          for m, repl in reversed(list(zip(blocks, rootfs_res))):
+              s = s[:m.start()] + repl + s[m.end():]
+          assert "<<<<<<<" not in s
+          p.write_text(s)
+
+          # 6. tests/integration/test-boot-qemu.sh — bump RAM to 1024M
+          p = Path("tests/integration/test-boot-qemu.sh")
+          s = p.read_text()
+          assert "-m 512 \\" in s
+          p.write_text(s.replace("-m 512 \\", "-m 1024 \\", 1))
+
+          # 7. rootfs/src/axp-off.c — keep both --short-press and --set-onlevel
+          p = Path("rootfs/src/axp-off.c")
+          s = p.read_text()
+          blocks = list(re.finditer(r'<<<<<<<[^\n]*\n(.*?)=======\n(.*?)>>>>>>>[^\n]*\n', s, re.S))
+          assert len(blocks) == 2
+          axp_r1 = (
+              '\tenum { PROBE, SHORT_PRESS, SET_ONLEVEL, POWEROFF } mode = PROBE;\n'
+              '\tint fd, onlevel_bits = -1, onlevel_ms = 0;\n'
+              '\tunsigned long funcs;\n'
+              '\tunsigned char cur, val;\n\n'
+              '\tif (argc == 2 && !strcmp(argv[1], "--now"))\n'
+              '\t\tmode = POWEROFF;\n'
+              '\telse if (argc == 2 && !strcmp(argv[1], "--short-press"))\n'
+              '\t\tmode = SHORT_PRESS;\n'
+              '\telse if (argc == 3 && !strcmp(argv[1], "--set-onlevel")) {\n'
+              '\t\tconst char *ms = argv[2];\n'
+              '\t\tmode = SET_ONLEVEL;\n'
+              '\t\tif (!strcmp(ms, "128")) { onlevel_bits = 0; onlevel_ms = 128; }\n'
+              '\t\telse if (!strcmp(ms, "512")) { onlevel_bits = 1; onlevel_ms = 512; }\n'
+              '\t\telse if (!strcmp(ms, "1000")) { onlevel_bits = 2; onlevel_ms = 1000; }\n'
+              '\t\telse if (!strcmp(ms, "2000")) { onlevel_bits = 3; onlevel_ms = 2000; }\n'
+              '\t\telse {\n'
+              '\t\t\tfprintf(stderr, "usage: axp-off [--short-press | --now | --set-onlevel <128|512|1000|2000>]\\n");\n'
+              '\t\t\treturn 2;\n'
+              '\t\t}\n'
+              '\t} else if (argc != 1) {\n'
+              '\t\tfprintf(stderr, "usage: axp-off [--short-press | --now | --set-onlevel <128|512|1000|2000>]\\n");\n'
+              '\t\treturn 2;\n'
+          )
+          axp_r2 = (
+              '\tif (mode == SHORT_PRESS)\n'
+              '\t\treturn set_short_press(fd) != 0;\n'
+              '\tif (mode == SET_ONLEVEL) {\n'
+              '\t\tunsigned char reg26 = 0, verify = 0;\n'
+              '\t\tif (rd_reg(fd, REG_ONLEVEL, &reg26)) {\n'
+              '\t\t\tfprintf(stderr, "axp-off: read REG26H: %s\\n", strerror(errno));\n'
+              '\t\t\treturn 1;\n'
+              '\t\t}\n'
+              '\t\tval = (unsigned char)((reg26 & ~ONLEVEL_MASK) | (onlevel_bits & ONLEVEL_MASK));\n'
+              '\t\tif (val != reg26) {\n'
+              '\t\t\tif (wr(fd, REG_ONLEVEL, val))\n'
+              '\t\t\t\treturn 1;\n'
+              '\t\t\tif (rd_reg(fd, REG_ONLEVEL, &verify) || verify != val) {\n'
+              '\t\t\t\tfprintf(stderr, "axp-off: verify REG26H failed (got 0x%02x, want 0x%02x)\\n", verify, val);\n'
+              '\t\t\t\treturn 1;\n'
+              '\t\t\t}\n'
+              '\t\t}\n'
+              '\t\tprintf("axp-off: REG26H 0x%02x -> 0x%02x (onlevel=%dms)\\n", reg26, val, onlevel_ms);\n'
+              '\t\treturn 0;\n'
+              '\t}\n\n'
+          )
+          for m, repl in reversed(list(zip(blocks, [axp_r1, axp_r2]))):
+              s = s[:m.start()] + repl + s[m.end():]
+          old_arm = (
+              '\tif (arm && onlevel_bits >= 0) {\n'
+              '\t\tfprintf(stderr, "usage: axp-off [--now | --set-onlevel <128|512|1000|2000>]\\n");\n'
+              '\t\treturn 2;\n'
+              '\t}\n'
+          )
+          assert old_arm in s
+          s = s.replace(old_arm, "", 1)
+          assert "<<<<<<<" not in s
+          p.write_text(s)
+
+          # 8. rootfs/overlay/usr/sbin/baseos-update
+          p = Path("rootfs/overlay/usr/sbin/baseos-update")
+          s = p.read_text()
+          blocks = list(re.finditer(r'<<<<<<<[^\n]*\n(.*?)=======\n(.*?)>>>>>>>[^\n]*\n', s, re.S))
+          assert len(blocks) == 3
+          for m in reversed(blocks):
+              repl = m.group(1).replace('splash -1 "UPDATE FAILED"', 'splash -1 "UPDATE FAILED: SEE BASEOS-BOOT.LOG"')
+              s = s[:m.start()] + repl + s[m.end():]
+          assert "<<<<<<<" not in s
+          p.write_text(s)
+
+          # 9. tests/test-update-apply.sh
+          p = Path("tests/test-update-apply.sh")
+          s = p.read_text()
+          blocks = list(re.finditer(r'<<<<<<<[^\n]*\n(.*?)=======\n(.*?)>>>>>>>[^\n]*\n', s, re.S))
+          assert len(blocks) == 2
+          u_r2 = blocks[1].group(1).replace('grep -q "UPDATE FAILED"', 'grep -q "UPDATE FAILED: SEE BASEOS-BOOT.LOG"')
+          for m, repl in reversed(list(zip(blocks, [blocks[0].group(2), u_r2]))):
+              s = s[:m.start()] + repl + s[m.end():]
+          assert "<<<<<<<" not in s
+          p.write_text(s)
+
+          # 10. rootfs/overlay/usr/sbin/frontend-session
+          p = Path("rootfs/overlay/usr/sbin/frontend-session")
+          s = p.read_text()
+          blocks = list(re.finditer(r'<<<<<<<[^\n]*\n(.*?)=======\n(.*?)>>>>>>>[^\n]*\n', s, re.S))
+          assert len(blocks) == 4
+          fs_res = [
+              blocks[0].group(1),
+              blocks[1].group(1),
+              "\t# baseos-init loads mali_kbase in the background; make sure /dev/mali0 exists\n",
+              blocks[3].group(1),
+          ]
+          for m, repl in reversed(list(zip(blocks, fs_res))):
+              s = s[:m.start()] + repl + s[m.end():]
+          assert "<<<<<<<" not in s
+          p.write_text(s)
+
+          # 11. tests/test-frontend-session.sh
+          ours_tfs = subprocess.check_output(["git", "show", ":2:tests/test-frontend-session.sh"], text=True)
+          ours_tfs = ours_tfs.replace('$HERE/tools/docker-platform.sh', '$HERE/build/tools/docker-platform.sh')
+          ours_tfs = ours_tfs.replace('$HERE/overlay/', '$HERE/rootfs/overlay/')
+          old_mp = "cat > /usr/local/bin/mountpoint <<'EOF'\n#!/bin/sh\n[ ! -e /tmp/no-card ]\nEOF"
+          new_mp = "cat > /usr/local/bin/mountpoint <<'EOF'\n#!/bin/sh\n[ ! -e /tmp/no-card ] || exit 1\n[ \"$1\" != -n ] || echo \"/dev/mmcblk0p7 $2\"\nEOF"
+          assert old_mp in ours_tfs
+          Path("tests/test-frontend-session.sh").write_text(ours_tfs.replace(old_mp, new_mp, 1))
+
+          # 12. README.md
+          ours_readme = subprocess.check_output(["git", "show", ":2:README.md"], text=True)
+          ours_readme = ours_readme.replace("（`v1.6.0`）", "（`v1.7.2`）")
+          ours_readme = ours_readme.replace("assets/boot-times.svg", "docs/assets/boot-times.svg")
+          ours_readme = ours_readme.replace(
+              "上游 v1.6.0 正式版原生快启",
+              "上游 v1.7.2 正式版极速启动（静态 C `baseos-init`、热文件排序 `usr-lib.sqfs`、SPL 1512 MHz / 早期亮屏 / L1 I-Cache、短按电源键开机与 SD 卡热切换修复）",
+          )
+          Path("README.md").write_text(ours_readme)
+
+          # 13. Port MultiFrontend features into rootfs/src/init/config.h
+          p = Path("rootfs/src/init/config.h")
+          s = p.read_text()
+          s = s.replace(
+              "static int valid_hostname(const char *s)",
+              "static int valid_selector_key(const char *s)\n{\n"
+              "    size_t len = strlen(s);\n"
+              "    if (len == 0 || len > 63) return 0;\n"
+              "    for (size_t i = 0; i < len; i++) {\n"
+              "        unsigned char c = (unsigned char)s[i];\n"
+              "        if (!(isalnum(c) || c == ',' || c == '_' || c == '-')) return 0;\n"
+              "    }\n    return 1;\n}\n\nstatic int valid_hostname(const char *s)",
+              1,
+          )
+          s = s.replace(
+              "    int mdns = 1;\n    int headphone_pop_fix = 0;",
+              '    int mdns = 1;\n    int headphone_pop_fix = 0;\n    char selector_key[64] = "L1,R1";',
+              1,
+          )
+          s = s.replace(
+              '            else if (strcmp(line, "headphone_pop_fix=false") == 0)\n                headphone_pop_fix = 0;',
+              '            else if (strcmp(line, "headphone_pop_fix=false") == 0)\n                headphone_pop_fix = 0;\n'
+              '            else if (strncmp(line, "selector_key=", 13) == 0 && valid_selector_key(line + 13))\n'
+              '                snprintf(selector_key, sizeof(selector_key), "%.63s", line + 13);',
+              1,
+          )
+          s = s.replace(
+              '    n = snprintf(buf, sizeof(buf), "hostname=%s\\nmdns=%s\\nheadphone_pop_fix=%s\\n",\n'
+              '                 name, mdns ? "true" : "false", headphone_pop_fix ? "true" : "false");',
+              '    n = snprintf(buf, sizeof(buf), "hostname=%s\\nmdns=%s\\nheadphone_pop_fix=%s\\nselector_key=%s\\n",\n'
+              '                 name, mdns ? "true" : "false", headphone_pop_fix ? "true" : "false", selector_key);',
+              1,
+          )
+          p.write_text(s)
+
+          # 14. rootfs/src/init/frontend.h — route through frontend-session
+          p = Path("rootfs/src/init/frontend.h")
+          s = p.read_text()
+          old_rf = "static int run_frontend(void)\n{\n    /* Delegate any non-normal, maintenance, migration, trial, installer, or respawn"
+          new_rf = (
+              "static int run_frontend(void)\n{\n"
+              "    /* BaseOS-MultiFrontend routes every session through frontend-session so\n"
+              "     * Frontends/ discovery, shared path mapping, boot-selector-held, and\n"
+              "     * baseos-boot-anim synchronization always run consistently. */\n"
+              '    if (is_executable("/usr/sbin/frontend-session"))\n'
+              "        return fallback_frontend_session();\n\n"
+              "    /* Delegate any non-normal, maintenance, migration, trial, installer, or respawn"
+          )
+          assert old_rf in s
+          p.write_text(s.replace(old_rf, new_rf, 1))
+
+          # 15. rootfs/src/baseos-init.c — usb-storage-next-boot, boot-selector-held, baseos-boot-anim
+          p = Path("rootfs/src/baseos-init.c")
+          s = p.read_text()
+          helper_fn = '''static int file_has_line_prefix(const char *path, const char *prefix)
+          {
+              FILE *f = fopen(path, "re");
+              if (!f) return 0;
+              size_t plen = strlen(prefix);
+              char line[256];
+              int found = 0;
+              while (fgets(line, sizeof(line), f)) {
+                  if (strncmp(line, prefix, plen) == 0) { found = 1; break; }
+              }
+              fclose(f);
+              return found;
+          }
+
+          static int file_has_nonempty_key(const char *path, const char *prefix)
+          {
+              FILE *f = fopen(path, "re");
+              if (!f) return 0;
+              size_t plen = strlen(prefix);
+              char line[256];
+              int found = 0;
+              while (fgets(line, sizeof(line), f)) {
+                  if (strncmp(line, prefix, plen) == 0) {
+                      const char *v = line + plen;
+                      if (*v != '\\0' && *v != '\\n' && *v != '\\r') { found = 1; break; }
+                  }
+              }
+              fclose(f);
+              return found;
+          }
+
+          static int check_boot_anim_dir(const char *dir)
+          {
+              char path[384];
+              if (snprintf(path, sizeof(path), "%s/Metadata/gba_boot.anim", dir) >= (int)sizeof(path)) return 0;
+              if (!is_regular_file(path)) return 0;
+              if (snprintf(path, sizeof(path), "%s/Config/boot_intro.conf", dir) >= (int)sizeof(path)) return 0;
+              if (!file_has_line_prefix(path, "mode=gba_bios")) return 0;
+              if (file_has_line_prefix(path, "fast_resume_only=1")) {
+                  char state[384];
+                  if (snprintf(state, sizeof(state), "%s/Config/slot.state", dir) >= (int)sizeof(state)) return 0;
+                  if (!file_has_nonempty_key(state, "cart=") || !file_has_nonempty_key(state, "cart_platform=")) return 0;
+              }
+              return 1;
+          }
+
+          static int find_boot_anim_dir(char *out, size_t cap)
+          {
+              if (check_boot_anim_dir("/mnt/sdcard/linkSlot")) {
+                  snprintf(out, cap, "%s", "/mnt/sdcard/linkSlot");
+                  return 1;
+              }
+              DIR *d = opendir("/mnt/sdcard/Frontends");
+              if (!d) return 0;
+              struct dirent *ent;
+              int found = 0;
+              while ((ent = readdir(d)) != NULL) {
+                  if (ent->d_name[0] == '.') continue;
+                  char cand[320];
+                  if (snprintf(cand, sizeof(cand), "/mnt/sdcard/Frontends/%s/linkSlot", ent->d_name) >= (int)sizeof(cand)) continue;
+                  if (check_boot_anim_dir(cand)) { snprintf(out, cap, "%s", cand); found = 1; break; }
+              }
+              closedir(d);
+              return found;
+          }
+
+          static void wake_boot_anim_backlight(void)
+          {
+              if (is_executable("/usr/sbin/baseos-boot-anim")) {
+                  char *w_argv[] = {"/usr/sbin/baseos-boot-anim", "--wake-only", NULL};
+                  (void)run_cmd_wait(w_argv, 1);
+              }
+          }
+
+          static void spawn_boot_anim(const char *dir)
+          {
+              (void)write_file_mode("/run/boot-anim.running", "", 0, 0644);
+              pid_t pid = fork();
+              if (pid != 0) return;
+              pid_t grand = fork();
+              if (grand != 0) _exit(0);
+              int dn = open("/dev/null", O_RDONLY);
+              if (dn >= 0) { dup2(dn, STDIN_FILENO); if (dn > 2) close(dn); }
+              int lfd = open("/run/boot-anim.log", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+              if (lfd >= 0) { dup2(lfd, STDOUT_FILENO); dup2(lfd, STDERR_FILENO); if (lfd > 2) close(lfd); }
+              char *argv[] = {"/usr/sbin/baseos-boot-anim", (char *)dir, NULL};
+              execv(argv[0], argv);
+              unlink("/run/boot-anim.running");
+              _exit(127);
+          }
+
+          static void spawn_background_services'''
+          helper_fn = "\n".join(line[10:] if line.startswith("          ") else line for line in helper_fn.splitlines())
+          assert "static void spawn_background_services" in s
+          s = s.replace("static void spawn_background_services", helper_fn, 1)
+
+          old_usb = (
+              "    int menu_held = menu_button_held();\n"
+              "    int wake_rd = -1;\n"
+              "    pid_t wake_pid = (!menu_held) ? sync_wake_dram_start(&wake_rd) : 0;\n\n"
+              "    if (tf2_pid > 0) {\n"
+              "        int st = 0;\n"
+              "        while (waitpid(tf2_pid, &st, 0) < 0 && errno == EINTR) {}\n"
+              "    } else {\n"
+              "        wait_for_tf2();\n"
+              "    }\n\n"
+              '    (void)mkdir("/mnt/sdcard", 0755);\n'
+              "    int usb_storage_mode = 0;\n"
+              '    if (menu_held && is_executable("/usr/sbin/usb-storage-mode")) {\n'
+              '        char *u_argv[] = {"/usr/sbin/usb-storage-mode", "prepare", NULL};\n'
+              "        if (run_cmd_wait(u_argv, 0) == 0) {\n"
+              "            usb_storage_mode = 1;\n"
+              '            if (is_executable("/usr/sbin/baseos-config")) {\n'
+              '                char *cfg_argv[] = {"/usr/sbin/baseos-config", "/dev/null", NULL};\n'
+              "                (void)run_cmd_wait(cfg_argv, 1);\n"
+              "            } else {\n"
+              "                (void)apply_cached_config();\n"
+              "            }\n"
+              "        }\n"
+              "    }"
+          )
+          new_usb = (
+              "    int menu_held = menu_button_held();\n"
+              '    int usb_storage_requested = (access("/data/usb-storage-next-boot", F_OK) == 0);\n'
+              "    int wake_rd = -1;\n"
+              "    pid_t wake_pid = (!menu_held && !usb_storage_requested) ? sync_wake_dram_start(&wake_rd) : 0;\n\n"
+              "    if (tf2_pid > 0) {\n"
+              "        int st = 0;\n"
+              "        while (waitpid(tf2_pid, &st, 0) < 0 && errno == EINTR) {}\n"
+              "    } else {\n"
+              "        wait_for_tf2();\n"
+              "    }\n\n"
+              '    (void)mkdir("/mnt/sdcard", 0755);\n'
+              "    int usb_storage_mode = 0;\n"
+              '    if ((usb_storage_requested || menu_held) && is_executable("/usr/sbin/usb-storage-mode")) {\n'
+              '        char *u_argv[] = {"/usr/sbin/usb-storage-mode", "prepare", NULL};\n'
+              "        if (run_cmd_wait(u_argv, 0) == 0) {\n"
+              "            usb_storage_mode = 1;\n"
+              "            if (usb_storage_requested) {\n"
+              '                unlink("/data/usb-storage-next-boot");\n'
+              "                sync();\n"
+              "            }\n"
+              '            if (is_executable("/usr/sbin/baseos-config")) {\n'
+              '                char *cfg_argv[] = {"/usr/sbin/baseos-config", "/dev/null", NULL};\n'
+              "                (void)run_cmd_wait(cfg_argv, 1);\n"
+              "            } else {\n"
+              "                (void)apply_cached_config();\n"
+              "            }\n"
+              "            wake_boot_anim_backlight();\n"
+              "        } else if (usb_storage_requested) {\n"
+              '            unlink("/data/usb-storage-next-boot");\n'
+              "        }\n"
+              "    }"
+          )
+          assert old_usb in s
+          s = s.replace(old_usb, new_usb, 1)
+
+          old_cfg = (
+              "        int headphone_pop_fix = resolve_config(conf_path);\n\n"
+              '        if (has_upd && is_executable("/usr/sbin/baseos-update")) {\n'
+              "            if (system_mounted) {\n"
+              '                (void)umount("/mnt/system");\n'
+              "                system_mounted = 0;\n"
+              "            }\n"
+              "            write_boot_header_and_flush(\n"
+              '                card_mounted ? "/mnt/sdcard/baseos-boot.log" : "/tmp/baseos-boot.log",\n'
+              "                card_mounted);\n"
+              '            char *up_argv[] = {"/usr/sbin/baseos-update", "apply", NULL};\n'
+              "            (void)run_cmd_wait(up_argv, 0);\n"
+              "        }\n\n"
+              "        if (wake_pid == 0 && menu_held)\n"
+              "            wake_pid = sync_wake_dram_start(&wake_rd);\n"
+              "        sync_wake_dram_finish(wake_pid, wake_rd);\n\n"
+              '        if (is_regular_file("/lib/modules/h700_speaker_amp.ko")) {\n'
+              "            char logline[64];\n"
+              '            int llen = snprintf(logline, sizeof(logline), "h700_amp: headphone_pop_fix=%s\\n",\n'
+              '                                headphone_pop_fix ? "true" : "false");\n'
+              '            if (llen > 0) (void)write_file_mode("/run/h700-speaker-amp.log", logline, (size_t)llen, 0644);\n'
+              "            char params[48];\n"
+              '            snprintf(params, sizeof(params), "apply=1 headphone_pop_fix=%d", headphone_pop_fix);\n'
+              '            (void)load_module("/lib/modules/h700_speaker_amp.ko", params);\n'
+              "        }\n\n"
+              "        /* Defer /mnt/system unmount (~60 ms RCU wait) and optional startup sound\n"
+              "         * to an adopted child after amp attach, matching the legacy init flow. */\n"
+              "        spawn_system_cleanup(system_mounted, has_sound);"
+          )
+          new_cfg = (
+              "        int headphone_pop_fix = resolve_config(conf_path);\n\n"
+              '        if (is_executable("/usr/sbin/boot-selector-held")) {\n'
+              '            char *sel_argv[] = {"/usr/sbin/boot-selector-held", NULL};\n'
+              "            if (run_cmd_wait(sel_argv, 1) == 0)\n"
+              '                (void)write_file_mode("/run/baseos-frontend-select.boot-request", "", 0, 0644);\n'
+              "        }\n\n"
+              '        if (has_upd && is_executable("/usr/sbin/baseos-update")) {\n'
+              "            if (system_mounted) {\n"
+              '                (void)umount("/mnt/system");\n'
+              "                system_mounted = 0;\n"
+              "            }\n"
+              "            wake_boot_anim_backlight();\n"
+              "            write_boot_header_and_flush(\n"
+              '                card_mounted ? "/mnt/sdcard/baseos-boot.log" : "/tmp/baseos-boot.log",\n'
+              "                card_mounted);\n"
+              '            char *up_argv[] = {"/usr/sbin/baseos-update", "apply", NULL};\n'
+              "            (void)run_cmd_wait(up_argv, 0);\n"
+              "        }\n\n"
+              "        if (wake_pid == 0 && (menu_held || usb_storage_requested))\n"
+              "            wake_pid = sync_wake_dram_start(&wake_rd);\n"
+              "        sync_wake_dram_finish(wake_pid, wake_rd);\n\n"
+              '        if (is_regular_file("/lib/modules/h700_speaker_amp.ko")) {\n'
+              "            char logline[64];\n"
+              '            int llen = snprintf(logline, sizeof(logline), "h700_amp: headphone_pop_fix=%s\\n",\n'
+              '                                headphone_pop_fix ? "true" : "false");\n'
+              '            if (llen > 0) (void)write_file_mode("/run/h700-speaker-amp.log", logline, (size_t)llen, 0644);\n'
+              "            char params[48];\n"
+              '            snprintf(params, sizeof(params), "apply=1 headphone_pop_fix=%d", headphone_pop_fix);\n'
+              '            (void)load_module("/lib/modules/h700_speaker_amp.ko", params);\n'
+              "        }\n\n"
+              '        char boot_anim_dir[320] = "";\n'
+              '        if (access("/run/baseos-frontend-select.boot-request", F_OK) != 0 &&\n'
+              '            is_executable("/usr/sbin/baseos-boot-anim") &&\n'
+              "            find_boot_anim_dir(boot_anim_dir, sizeof(boot_anim_dir))) {\n"
+              "            spawn_boot_anim(boot_anim_dir);\n"
+              "            has_sound = 0;\n"
+              "        } else {\n"
+              "            wake_boot_anim_backlight();\n"
+              "        }\n\n"
+              "        /* Defer /mnt/system unmount (~60 ms RCU wait) and optional startup sound\n"
+              "         * to an adopted child after amp attach, matching the legacy init flow. */\n"
+              "        spawn_system_cleanup(system_mounted, has_sound);"
+          )
+          assert old_cfg in s
+          s = s.replace(old_cfg, new_cfg, 1)
+          p.write_text(s)
+
+          # 16. Update custom test paths to new v1.7.2 layout
+          p = Path("tests/test-control-center-input.sh")
+          p.write_text(p.read_text().replace('-I "$HERE/src"', '-I "$HERE/rootfs/src"'))
+
+          p = Path("tests/test-boot-selector-held.sh")
+          s = p.read_text()
+          s = s.replace('$HERE/overlay/usr/sbin/boot-selector-held', '$HERE/rootfs/overlay/usr/sbin/boot-selector-held')
+          s = s.replace('ls-files -s overlay/usr/sbin/boot-selector-held', 'ls-files -s rootfs/overlay/usr/sbin/boot-selector-held')
+          s = s.replace('$HERE/build-rootfs.sh', '$HERE/build/scripts/build-rootfs.sh')
+          p.write_text(s)
+
+          p = Path("tests/test-frontend-adapters.sh")
+          s = p.read_text()
+          s = s.replace('$TEST_ROOT/overlay/', '$TEST_ROOT/rootfs/overlay/')
+          s = s.replace('$TEST_ROOT/src/', '$TEST_ROOT/rootfs/src/')
+          s = s.replace("grep -Fq '::sysinit:/etc/init.d/rcS' \"$INITTAB\" || fail \"inittab does not start H700 rcS\"",
+                        "grep -Fq '::sysinit:/usr/sbin/baseos-init sysinit' \"$INITTAB\" || fail \"inittab does not start H700 baseos-init\"")
+          s = s.replace("::respawn:/sbin/frontend-session", "::respawn:/usr/sbin/baseos-init frontend", 1)
+          s = s.replace('RCS="$TEST_ROOT/rootfs/overlay/etc/init.d/rcS"', 'RCS="$TEST_ROOT/rootfs/src/baseos-init.c"')
+          s = s.replace('if [ "$USB_STORAGE_MODE" -eq 0 ]', 'if (!usb_storage_mode)', 1)
+          p.write_text(s)
+
+          for fn in ("tests/test-frontend-compat.sh", "tests/test-frontend-manager.sh", "tests/test-frontend-packages.sh"):
+              p = Path(fn)
+              p.write_text(p.read_text().replace('$HERE/overlay/', '$HERE/rootfs/overlay/'))
+
+          p = Path("tests/test-frontend-paths.sh")
+          p.write_text(p.read_text().replace('$ROOT/overlay/', '$ROOT/rootfs/overlay/'))
+
+          p = Path("tests/test-baseos-config.sh")
+          p.write_text(p.read_text().replace('$HERE/overlay/usr/sbin/baseos-config-save', '$HERE/rootfs/overlay/usr/sbin/baseos-config-save'))
+          PY
+
+          git add -A
+          if git diff --name-only --diff-filter=U | grep -q .; then
+            echo "Unresolved conflicts remain:" >&2
+            git diff --name-only --diff-filter=U >&2
+            exit 1
+          fi
+
+          # Compile and unit-test verification before pushing
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -o /tmp/test-baseos-init rootfs/src/baseos-init.c
+          gcc -O2 -Wall -Wextra -o /tmp/test-axp-off rootfs/src/axp-off.c
+          rm -f /tmp/test-baseos-init /tmp/test-axp-off
+          sh tests/test-baseos-init.sh
+          sh tests/test-boot-selector-held.sh
+          sh tests/test-control-center-input.sh
+          sh tests/test-frontend-adapters.sh
+          sh tests/test-frontend-compat.sh
+          sh tests/test-frontend-manager.sh
+          sh tests/test-frontend-packages.sh
+          sh tests/test-frontend-paths.sh
+          python3 tests/test-licenses.py
+
+          git commit -m "Merge upstream pvaibhav/BaseOS v1.7.2 (9544334f)"
+          git push origin HEAD:refs/heads/merge/upstream-v1.7.2
