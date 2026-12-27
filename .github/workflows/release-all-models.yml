@@ -64,6 +64,7 @@ jobs:
 
       - name: Validate H700 multi-frontend logic
         run: |
+          sh ./tests/test-baseos-init.sh
           sh ./tests/test-frontend-adapters.sh
           sh ./tests/test-frontend-packages.sh
           sh ./tests/test-frontend-compat.sh
@@ -87,70 +88,36 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: work/tools
-          key: h700-tools-v3-${{ runner.os }}-${{ hashFiles('build-tools.sh', 'tools/tools-stamp.sh', 'tools/docker-platform.sh', 'tools/*.c', 'tools/*.h') }}
+          key: h700-tools-v4-${{ runner.os }}-${{ hashFiles('build/scripts/build-upstream-tools.sh', 'build/docker/Dockerfile') }}
           restore-keys: |
-            h700-tools-v3-
+            h700-tools-v4-
 
       - name: Build or reuse static H700 tools
-        run: |
-          set -eu
-          expected_stamp="$(sh tools/tools-stamp.sh)"
-          valid=1
-          stale=0
-          if [ ! -x work/tools/busybox ] || [ ! -s work/tools/.stamp ] || [ ! -d work/tools/licenses ]; then
-            valid=0
-          elif [ "$(cat work/tools/.stamp)" != "$expected_stamp" ]; then
-            echo "In-repo tools are stale; rebuilding only binaries from src/."
-            rm -f work/tools/fbsplash work/tools/baseos-control-center \
-                  work/tools/gptgrow work/tools/gptslot work/tools/axp-off \
-                  work/tools/charger-wait work/tools/boot-clock \
-                  work/tools/native-health work/tools/baseos-regs work/tools/baseos-boot-anim work/tools/baseos-led \
-                  work/tools/baseos-udevd work/tools/baseos-refresh-calibrate
-            valid=0
-            stale=1
-          else
-            for tool in busybox bash dropbearmulti curl fbsplash baseos-control-center \
-              gptgrow gptslot charger-wait boot-clock native-health baseos-regs baseos-boot-anim baseos-led \
-              baseos-udevd baseos-refresh-calibrate axp-off e2fsck sftp-server ewdbd avahi-daemon; do
-              if [ ! -x "work/tools/$tool" ]; then
-                valid=0
-                break
-              fi
-            done
-            [ -s work/tools/ca-certificates.crt ] || valid=0
-          fi
-          if [ "$valid" -eq 1 ]; then
-            echo "Reusing validated H700 static tools cache."
-          elif [ "$stale" -eq 1 ]; then
-            sh ./build-tools.sh
-          else
-            rm -rf work/tools
-            sh ./build-tools.sh
-          fi
+        run: sh ./build/scripts/build-tools.sh
 
       - name: Save H700 static tools cache
         if: steps.tools-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: work/tools
-          key: h700-tools-v3-${{ runner.os }}-${{ hashFiles('build-tools.sh', 'tools/tools-stamp.sh', 'tools/docker-platform.sh', 'tools/*.c', 'tools/*.h') }}
+          key: h700-tools-v4-${{ runner.os }}-${{ hashFiles('build/scripts/build-upstream-tools.sh', 'build/docker/Dockerfile') }}
 
       - name: Restore H700 Vulkan driver cache
         id: vulkan-cache
         uses: actions/cache/restore@v4
         with:
           path: work/vulkan
-          key: h700-vulkan-v1-${{ hashFiles('build-vulkan.sh', 'vulkan/**') }}
+          key: h700-vulkan-v1-${{ hashFiles('build/scripts/build-vulkan.sh', 'drivers/vulkan/**') }}
 
       - name: Build or reuse Vulkan driver
-        run: sh ./build-vulkan.sh
+        run: sh ./build/scripts/build-vulkan.sh
 
       - name: Save H700 Vulkan driver cache
         if: steps.vulkan-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: work/vulkan
-          key: h700-vulkan-v1-${{ hashFiles('build-vulkan.sh', 'vulkan/**') }}
+          key: h700-vulkan-v1-${{ hashFiles('build/scripts/build-vulkan.sh', 'drivers/vulkan/**') }}
 
       - name: Restore or download pinned U-Boot v2026.10 archive
         id: uboot-cache
@@ -257,11 +224,11 @@ jobs:
           key: h700-uboot-v2026.10-f943a883
 
       - name: Restore prepared inputs for ${{ matrix.target }}
-        run: sh ./fetch-prepared.sh "${{ matrix.target }}"
+        run: sh ./build/prepare/fetch-prepared.sh "${{ matrix.target }}"
 
       - name: Calculate audio cache key
         id: audio-key
-        run: echo "stamp=$(python3 tools/audio_module.py stamp "${{ matrix.target }}")" >> "$GITHUB_OUTPUT"
+        run: echo "stamp=$(python3 build/tools/audio_module.py stamp "${{ matrix.target }}")" >> "$GITHUB_OUTPUT"
 
       - name: Restore audio module cache
         id: audio-cache
@@ -273,7 +240,7 @@ jobs:
           key: h700-audio-${{ matrix.target }}-v1-${{ steps.audio-key.outputs.stamp }}
 
       - name: Build or reuse audio module
-        run: sh ./build-audio-module.sh "${{ matrix.target }}"
+        run: sh ./build/scripts/build-h700-modules.sh "${{ matrix.target }}"
 
       - name: Save audio module cache
         if: steps.audio-cache.outputs.cache-hit != 'true'
@@ -285,10 +252,10 @@ jobs:
           key: h700-audio-${{ matrix.target }}-v1-${{ steps.audio-key.outputs.stamp }}
 
       - name: Build root filesystem
-        run: sh ./build-rootfs.sh "${{ matrix.target }}"
+        run: sh ./build/scripts/build-rootfs.sh "${{ matrix.target }}"
 
       - name: QEMU userspace boot smoke test
-        run: sh ./test-boot-qemu.sh "${{ matrix.target }}"
+        run: sh ./tests/integration/test-boot-qemu.sh "${{ matrix.target }}"
 
       - name: Prepare native loader for ${{ matrix.target }}
         id: native
@@ -296,20 +263,16 @@ jobs:
         run: |
           set -euo pipefail
           target="${{ matrix.target }}"
-          echo "Starting baseos-h700-mainline SPL build container for ${target}"
-          docker rm -f baseos-h700-mainline >/dev/null 2>&1 || true
-          docker run -d --name baseos-h700-mainline ubuntu:24.04 sleep infinity
-          docker exec baseos-h700-mainline bash -c "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gcc g++ make bison flex bc libssl-dev libgnutls28-dev device-tree-compiler python3 python3-setuptools swig python3-dev gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu >/dev/null"
+          echo "Building containerized native loader for ${target}"
           rm -rf "work/${target}/native-release"
-          python3 experiments/h700-boot-speed/native/build-release.py "$target" "work/${target}/native-release"
-          docker rm -f baseos-h700-mainline >/dev/null 2>&1 || true
+          sh ./build/scripts/build-native-boot.sh "$target"
           echo "dir=work/${target}/native-release/release" >> "$GITHUB_OUTPUT"
 
       - name: Assemble full image and A/B upgrade package
         run: |
           set -eu
-          sh ./build-image.sh "${{ matrix.target }}" --native-release "${{ steps.native.outputs.dir }}"
-          sh ./build-update.sh "${{ matrix.target }}"
+          sh ./build/scripts/build-image.sh "${{ matrix.target }}" --native-release "${{ steps.native.outputs.dir }}"
+          sh ./build/scripts/build-update.sh "${{ matrix.target }}"
 
       - name: Assert upgrade package carries native boot files and passes roundtrip
         shell: bash
@@ -326,7 +289,7 @@ jobs:
             exit 1
           fi
           echo "native-generation=${native}"
-          sh ./test-update-roundtrip.sh "$target"
+          sh ./tests/integration/test-update-roundtrip.sh "$target"
 
       - name: Package release artifacts
         shell: bash
