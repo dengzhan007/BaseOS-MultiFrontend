@@ -8,8 +8,8 @@ TF1=$TMP/card
 TF2=$TMP/tf2
 CATALOG=$TMP/catalog
 mkdir -p "$TF1/Frontends/slot-h700/profiles" "$TF2" "$TF1/Games" "$TF1/Saves"
-MANAGER=$HERE/overlay/usr/sbin/baseos-frontend-manager
-DISCOVERY=$HERE/overlay/usr/sbin/baseos-frontend-discovery
+MANAGER=$HERE/rootfs/overlay/usr/sbin/baseos-frontend-manager
+DISCOVERY=$HERE/rootfs/overlay/usr/sbin/baseos-frontend-discovery
 run_manager() {
   BASEOS_DISCOVERY_LIB="$DISCOVERY" \
   BASEOS_FRONTEND_TF1="$TF1" BASEOS_FRONTEND_TF2="$TF2" \

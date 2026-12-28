@@ -1,0 +1,127 @@
+#!/bin/sh
+# Persist one BaseOS-owned setting into TF1's baseos.conf.
+# /run/baseos.conf is the session's read/write copy; this helper writes the
+# persistent source only when the user explicitly changes a supported setting.
+set -eu
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+[ "$#" -eq 2 ] || { echo "usage: baseos-config-save KEY VALUE" >&2; exit 2; }
+key=$1
+value=$2
+
+valid_selector_key() {
+  vsk_rest=$1
+  [ -n "$vsk_rest" ] || return 1
+  case "$vsk_rest" in ,*|*,|*,,*) return 1 ;; esac
+  vsk_count=0
+  while [ -n "$vsk_rest" ]; do
+    case "$vsk_rest" in
+      *,*) vsk_tok=${vsk_rest%%,*}; vsk_rest=${vsk_rest#*,} ;;
+      *)   vsk_tok=$vsk_rest; vsk_rest= ;;
+    esac
+    case "$vsk_tok" in
+      L1|R1|L2|R2|A|B|X|Y|SELECT|START|UP|DOWN|LEFT|RIGHT|VOL_UP|VOL_DOWN) ;;
+      *) return 1 ;;
+    esac
+    vsk_count=$((vsk_count + 1))
+    [ "$vsk_count" -le 4 ] || return 1
+  done
+  [ "$vsk_count" -ge 1 ]
+}
+
+case "$key" in
+  frontend_id)
+    case "$value" in
+      auto) ;;
+      ''|.*|-*|_*|*[!A-Za-z0-9._-]*|*/*|*'|'*) echo "invalid frontend_id" >&2; exit 2 ;;
+      *) [ "${#value}" -le 48 ] || { echo "invalid frontend_id" >&2; exit 2; } ;;
+    esac
+    ;;
+  selector_key)
+    valid_selector_key "$value" || { echo "invalid selector_key" >&2; exit 2; }
+    ;;
+  *)
+    echo "unsupported persistent setting: $key" >&2
+    exit 2
+    ;;
+esac
+
+write_kv_file() {
+  wkv_path=$1
+  [ ! -L "$wkv_path" ] || { echo "refusing symlinked baseos.conf: $wkv_path" >&2; return 1; }
+  wkv_dir=${wkv_path%/*}
+  [ "$wkv_dir" != "$wkv_path" ] || wkv_dir=.
+  mkdir -p "$wkv_dir"
+  wkv_tmp=$wkv_path.baseos-tmp.$$
+  [ ! -L "$wkv_tmp" ] || { echo "refusing symlinked config temporary file" >&2; return 1; }
+  rm -f "$wkv_tmp"
+  if [ -f "$wkv_path" ]; then
+    awk -v key="$key" -v value="$value" '
+      BEGIN { written=0; pat = "^[[:space:]]*" key "=" }
+      $0 ~ pat {
+        if (!written) print key "=" value
+        written=1
+        next
+      }
+      { print }
+      END { if (!written) print key "=" value }
+    ' "$wkv_path" > "$wkv_tmp"
+  else
+    printf '%s=%s\n' "$key" "$value" > "$wkv_tmp"
+  fi
+  # FAT/exFAT cards may not support per-file chmod; the mount controls mode.
+  chmod 644 "$wkv_tmp" 2>/dev/null || :
+  mv -f "$wkv_tmp" "$wkv_path"
+}
+
+RUN=${BASEOS_RUN_ROOT:-/run}
+TARGET_FILE=$RUN/baseos-config-target
+[ -r "$TARGET_FILE" ] || { echo "no persistent BaseOS configuration source" >&2; exit 1; }
+IFS= read -r target < "$TARGET_FILE" || target=
+case "$target" in
+  ''|/dev/null)
+    echo "BaseOS configuration source is unavailable on this boot" >&2
+    exit 1
+    ;;
+  /dev/mmcblk0p7)
+    MOUNT=${BASEOS_CONFIG_MOUNT:-/mnt/system}
+    DEVICE=${BASEOS_CONFIG_DEVICE:-/dev/mmcblk0p7}
+    mkdir -p "$MOUNT"
+    owned_mount=no
+    remounted_ro=no
+    if grep -q " $MOUNT " /proc/mounts 2>/dev/null; then
+      mount_line=$(awk -v m="$MOUNT" '$2 == m { print $4; exit }' /proc/mounts)
+      case ",$mount_line," in
+        *,ro,*) mount -o remount,rw "$MOUNT"; remounted_ro=yes ;;
+      esac
+    else
+      mount -t auto -o rw,noatime "$DEVICE" "$MOUNT"
+      owned_mount=yes
+    fi
+    cleanup() {
+      if [ "$owned_mount" = yes ]; then
+        umount "$MOUNT" 2>/dev/null || :
+      elif [ "$remounted_ro" = yes ]; then
+        mount -o remount,ro "$MOUNT" 2>/dev/null || :
+      fi
+    }
+    trap cleanup EXIT HUP INT TERM
+    path=$MOUNT/baseos.conf
+    ;;
+  /*)
+    path=$target
+    ;;
+  *)
+    echo "invalid persistent BaseOS configuration target" >&2
+    exit 1
+    ;;
+esac
+
+write_kv_file "$path"
+sync
+
+# Keep the active session's runtime copy in sync so the UI reflects the change.
+if [ -f "$RUN/baseos.conf" ] && [ ! -L "$RUN/baseos.conf" ] && [ "$RUN/baseos.conf" != "$path" ]; then
+  write_kv_file "$RUN/baseos.conf" 2>/dev/null || :
+fi

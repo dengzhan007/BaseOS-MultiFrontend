@@ -2,7 +2,7 @@
 # Host-side tests for package/profile discovery and per-profile identity.
 set -eu
 HERE=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
-. "$HERE/overlay/usr/sbin/baseos-frontend-discovery"
+. "$HERE/rootfs/overlay/usr/sbin/baseos-frontend-discovery"
 TMP=${TMPDIR:-/tmp}/baseos-package-test-$$
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 CARD=$TMP/card

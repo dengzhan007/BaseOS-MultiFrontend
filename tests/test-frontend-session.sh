@@ -3,13 +3,13 @@
 # No hardware, privileged mounts or changes outside a disposable container.
 set -eu
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-. "$HERE/tools/docker-platform.sh"
+. "$HERE/build/tools/docker-platform.sh"
 
 docker run --rm -i --platform "$BASEOS_DOCKER_PLATFORM_HOST" \
-  -v "$HERE/overlay/usr/sbin/frontend-session":/tmp/frontend-session.src:ro \
-  -v "$HERE/overlay/usr/sbin/baseos-frontend-compat":/tmp/baseos-frontend-compat.src:ro \
-  -v "$HERE/overlay/usr/sbin/baseos-frontend-discovery":/tmp/baseos-frontend-discovery.src:ro \
-  -v "$HERE/overlay/usr/share/baseos/boot-log.sh":/usr/share/baseos/boot-log.sh:ro \
+  -v "$HERE/rootfs/overlay/usr/sbin/frontend-session":/tmp/frontend-session.src:ro \
+  -v "$HERE/rootfs/overlay/usr/sbin/baseos-frontend-compat":/tmp/baseos-frontend-compat.src:ro \
+  -v "$HERE/rootfs/overlay/usr/sbin/baseos-frontend-discovery":/tmp/baseos-frontend-discovery.src:ro \
+  -v "$HERE/rootfs/overlay/usr/share/baseos/boot-log.sh":/usr/share/baseos/boot-log.sh:ro \
   alpine:3.20 sh -eu <<'TEST'
 mkdir -p /usr/local/bin /usr/sbin /mnt/sdcard /data /run /dev
 export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -28,7 +28,8 @@ EXPANSION_LOG=/data/baseos-boot.log
 
 cat > /usr/local/bin/mountpoint <<'EOF'
 #!/bin/sh
-[ ! -e /tmp/no-card ]
+[ ! -e /tmp/no-card ] || exit 1
+[ "$1" != -n ] || echo "/dev/mmcblk0p7 $2"
 EOF
 cat > /usr/local/bin/mount <<'EOF'
 #!/bin/sh
