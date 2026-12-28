@@ -17,6 +17,33 @@ static int valid_selector_key(const char *s)
     return 1;
 }
 
+static int valid_frontend_id(const char *s)
+{
+    if (strcmp(s, "auto") == 0) return 1;
+    size_t len = strlen(s);
+    if (len == 0 || len > 48 || s[0] == '.' || s[0] == '-' || s[0] == '_') return 0;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (!(isalnum(c) || c == '.' || c == '_' || c == '-')) return 0;
+    }
+    return 1;
+}
+
+static void write_config_target(const char *conf_path)
+{
+    const char *target = "/dev/null";
+    if (conf_path && conf_path[0]) {
+        if (strcmp(conf_path, "/mnt/system/baseos.conf") == 0)
+            target = "/dev/mmcblk0p7";
+        else
+            target = conf_path;
+    }
+    char buf[256];
+    int n = snprintf(buf, sizeof(buf), "%s\n", target);
+    if (n > 0 && (size_t)n < sizeof(buf))
+        (void)write_file_mode("/run/baseos-config-target", buf, (size_t)n, 0644);
+}
+
 static int valid_hostname(const char *s)
 {
     size_t len = strlen(s);
@@ -40,6 +67,7 @@ static int apply_cached_config(void)
     snprintf(name, sizeof(name), "%s", default_name);
     int mdns = 1;
     int headphone_pop_fix = 0;
+    char frontend_id[64] = "auto";
     char selector_key[64] = "L1,R1";
 
     FILE *f = fopen(CACHE_CONF, "re");
@@ -57,6 +85,8 @@ static int apply_cached_config(void)
                 headphone_pop_fix = 1;
             else if (strcmp(line, "headphone_pop_fix=false") == 0)
                 headphone_pop_fix = 0;
+            else if (strncmp(line, "frontend_id=", 12) == 0 && valid_frontend_id(line + 12))
+                snprintf(frontend_id, sizeof(frontend_id), "%.48s", line + 12);
             else if (strncmp(line, "selector_key=", 13) == 0 && valid_selector_key(line + 13))
                 snprintf(selector_key, sizeof(selector_key), "%.63s", line + 13);
         }
@@ -67,14 +97,17 @@ static int apply_cached_config(void)
         ? CACHE_SHADOW : "/usr/share/baseos/shadow";
     (void)copy_file_mode(shadow_src, "/run/shadow", 0600);
 
-    char buf[256];
+    char buf[384];
     int n = snprintf(buf, sizeof(buf), "%s\n", name);
     if (n > 0) (void)write_file_mode("/run/hostname", buf, (size_t)n, 0644);
     n = snprintf(buf, sizeof(buf), "127.0.0.1 localhost %s\n::1 localhost\n", name);
     if (n > 0) (void)write_file_mode("/run/hosts", buf, (size_t)n, 0644);
-    n = snprintf(buf, sizeof(buf), "hostname=%s\nmdns=%s\nheadphone_pop_fix=%s\nselector_key=%s\n",
-                 name, mdns ? "true" : "false", headphone_pop_fix ? "true" : "false", selector_key);
-    if (n > 0) (void)write_file_mode("/run/baseos.conf", buf, (size_t)n, 0644);
+    n = snprintf(buf, sizeof(buf),
+                 "hostname=%s\nmdns=%s\nheadphone_pop_fix=%s\nfrontend_id=%s\nselector_key=%s\n",
+                 name, mdns ? "true" : "false", headphone_pop_fix ? "true" : "false",
+                 frontend_id, selector_key);
+    if (n > 0 && (size_t)n < sizeof(buf))
+        (void)write_file_mode("/run/baseos.conf", buf, (size_t)n, 0644);
     (void)sethostname(name, strlen(name));
     return headphone_pop_fix;
 }
@@ -183,10 +216,12 @@ static int resolve_config(const char *conf_path)
     if (read_small_file(CACHE_STAMP, have_stamp, sizeof(have_stamp)) > 0)
         trim_ws(have_stamp);
     if (strcmp(want_stamp, have_stamp) == 0 &&
-        is_nonempty_file(CACHE_CONF) && is_nonempty_file(CACHE_SHADOW))
+        is_nonempty_file(CACHE_CONF) && is_nonempty_file(CACHE_SHADOW)) {
+        write_config_target(conf_path);
         return apply_cached_config();
+    }
     if (is_executable("/usr/sbin/baseos-config")) {
-        const char *src = (conf_path && is_regular_file(conf_path)) ? conf_path : "/dev/null";
+        const char *src = (conf_path && conf_path[0]) ? conf_path : "/dev/null";
         char *argv[] = {"/usr/sbin/baseos-config", (char *)src, NULL};
         if (run_cmd_wait(argv, 1) == 0) {
             int c1 = copy_file_mode("/run/baseos.conf", CACHE_CONF, 0644);
@@ -198,6 +233,7 @@ static int resolve_config(const char *conf_path)
             return read_headphone_pop_fix("/run/baseos.conf");
         }
     }
+    write_config_target(conf_path);
     return apply_cached_config();
 }
 
