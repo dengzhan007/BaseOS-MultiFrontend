@@ -343,93 +343,95 @@ jobs:
 
           ## 中文说明
 
-          基于上游 [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS) `v1.6.0` 构建的**全 11 款 H700 机型多前端发行版** `v${version}`。
+          基于上游 [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS) `v1.7.2`（`9544334f`）构建的**全 11 款 H700 机型多前端发行版** `v${version}`。
 
           ### 支持机型（全 11 款）
           `rg28xx` · `rg34xx` · `rg34xxsp` · `rg35xxplus` · `rg35xxh` · `rg35xxpro` · `rg35xxsp` · `rg40xxh` · `rg40xxv` · `rgcubexx` · `rgsp`
 
           > 每款机型均提供**完整刷机镜像（`.img.zip`）**与 **A/B 系统升级包（`.bosupd`，均内置最新编译的 native loader 校验信息）**。
 
-          ### 自 v1.6.0.4 以来的更新内容
-          * **跨前端共享内置存档与金手指（`baseos-frontend-paths`）**：
-            * 对前端程序目录内自带的 `Saves/`、`Cheats/` 以及嵌套 `System/Cheats/`，启动前先执行一次**非破坏性种子合并**（`seed_once`：仅补全共享目录中尚不存在的文件，绝不覆盖已有存档或金手指），再通过嵌套绑定挂载映射到数据卡统一的 `Saves/` 与 `Cheats/`，实现多前端之间存档与金手指真正互通。
-            * 修复 POSIX `sh` 下 `copy_tree_missing` 递归遍历目录时的变量覆盖问题，改用子 Shell 隔离并增加递归深度上限（`<= 8`），彻底避免同级/深层目录漏拷。
-          * **修复拷入旧时间戳前端文件夹无法自动识别的问题（`baseos-frontend-compat`）**：
-            * `.baseos/compat.scan-state` 升级至 `frontend-compat-api=6`，缓存中除 API 版本外同步记录 `Frontends/*` 排序后的目录名签名，不再只依赖目录修改时间（`-nt`）判断。
-            * 解决在 Windows/FAT32 下拷入保留旧修改时间的前端目录（或存在时钟偏差）时被跳过扫描的问题；从旧版升级后首次开机自动重扫一次，平时目录未变时直接跳过，不影响冷启动速度。
-          * **修复 H700 摇杆机型诊断页按键测试（`baseos-control-center`）**：
-            * 根据 `evdev` 能力位自动识别 Anbernic H700 偏移轴布局（`ABS_Z`/`ABS_RX` 映射左摇杆、`ABS_RY`/`ABS_RZ` 映射右摇杆，并保留标准 `ABS_X/Y/RX/RY` 兼容），通过 `EVIOCGABS` 动态读取各轴中心点与量程，适配双摇杆与单摇杆 H700 机型。
-            * 加入 **35% 进入 / 21% 退出** 滞回死区，仅在按键测试页上报摇杆事件并在进入页面时重置状态，消除静止漂移与松手回中误触发。
-            * 正确将 H700 实机键码 `BTN_TR2`（`0x139`）与 `BTN_MODE`（`0x13c`）映射为 **L3 / R3**（同时兼容标准 `BTN_THUMBL`/`BTN_THUMBR`），并避免热键录制页误将 R3 识别为取消键。
-          * **构建与测试改进**：
-            * 测试工作流支持通过 `target` 按需构建任意单款 H700 机型测试包；QEMU 启动冒烟测试内存从 `512 MB` 提升至 `1024 MB`，避免大体积 rootfs 解压 initramfs 时报 `write error`。
+          ### 本版更新内容（v1.6.0.5 → v1.7.2）
+
+          #### 1. 同步上游 BaseOS v1.7.2 核心升级
+          * **静态 C 版启动初始化（`baseos-init`）与冷启动大幅提速**：以静态编译的 C 程序 `rootfs/src/baseos-init.c` 替代原 Shell `rcS`，结合按热路径排序的 `usr-lib.sqfs` 后台预读、exFAT 分配位图预读与配置缓存，大幅缩短开机耗时（RG34XX 实机总启动时间可缩短至约 `2.2 秒` 进前端菜单）。
+          * **短按电源键开机（v1.7.2）**：集成上游 `axp-off --short-press` 特性，同时完整保留多前端版的充电模式 `512 ms` 长按开机（`--set-onlevel`）。
+          * **SD 卡挂载与热插拔修复（v1.7.1）**：同步上游 FAT32/exFAT 分区校验与防误挂载机制、TF2 轮询与卡槽稳定性改进。
+          * **完整移植全部多前端启动链路至 C 版 `baseos-init`**：包括 `selector_key` 启动快捷键缓存、`/data/usb-storage-next-boot` 一键进 USB 大容量存储模式、`baseos-boot-anim` 早期背光压黑与开机动画播放，以及通过 `/usr/sbin/frontend-session` 统一调度多前端。
+
+          #### 2. 默认前端保存与配置持久化修复
+          * **修复无法设置默认前端（“无法保存默认配置”）**：
+            * 修复 `rootfs/src/init/config.h` 命中配置缓存开机时未写出 `/run/baseos-config-target` 的问题，确保二次及后续开机在控制中心按 `START` 保存默认前端或修改启动快捷键均正常生效。
+            * 修复 `apply_cached_config()` 漏读漏写 `frontend_id=` 导致命中缓存开机后丢失默认前端并退回全量扫描的问题。
+            * 修复新刷卡尚未生成 `baseos.conf` 时 `resolve_config()` 将目标降级为 `/dev/null` 导致首次无法保存默认前端的问题。
+            * `baseos-config-save` 对 `chmod 644` 增加 FAT32/exFAT 容错（`2>/dev/null || :`），避免不支持单文件权限修改的存储卡中止写入。
 
           ### 完整核心特性回顾
 
-          #### 1. 上游 v1.6.0 核心能力
-          * **H700 冷启动加速（Tiers 1–3）与 SID 缓存 DRAM 训练**：原生 SPL/Loader 极速引导与内核快速解压。
+          #### 1. 上游 v1.7.2 核心能力
+          * **静态 C `baseos-init` + 原生 SPL/Loader 极速冷启动 + SID 缓存 DRAM 训练**。
           * **Mesa PanVK Vulkan 驱动**：内置面向 H700 kbase 驱动的 fbdev PanVK Vulkan 支持。
-          * **USB 音频 / 软件 PWM 震动 / 在线刷新率 / `ewdb` 调试桥 / PortMaster 系统契约**。
+          * **短按电源键开机 / USB 音频 / 软件 PWM 震动 / 在线刷新率 / `ewdb` 调试桥 / PortMaster 系统契约**。
 
           #### 2. 多前端架构与路径调度（BaseOS-MultiFrontend 专属）
           * **统一多前端管理与兼容层（`baseos-frontend-manager` / `baseos-frontend-paths` / `baseos-frontend-compat` / `frontend-session`）**：
-            * 支持在 TF 卡上共存多个前端及多套独立配置 Profile，首次刷卡与插卡自动创建并共享 `Frontends/`、`Games/`、`Saves/`、`Bios/`、`Cheats/`、`Overlays/`、`Shaders/` 与核心库，同时隔离各配置私有数据。
-            * 路径清理采用 **LIFO 逆序卸载** 并支持局部残留容错，避免第三方前端退出残留句柄导致切回诊断页死循环。
+            * 支持在 TF 卡上共存多个前端及多套独立配置 Profile，首次刷卡与插卡自动创建并共享 `Frontends/`、`Games/`、`Labels/`、`Saves/`、`Bios/`、`Cheats/`、`Overlays/`、`Shaders/` 与核心库，同时隔离各配置私有数据。
+            * 内置存档/金手指非破坏性种子合并（`seed_once`）、跨前端全终端共享金手指、基于目录名签名的旧时间戳前端自动识别，以及 **LIFO 逆序卸载** 防止退出残留。
 
           #### 3. 全机型控制中心、LED 控制与开机动画（BaseOS-MultiFrontend 专属）
-          * **全机型控制中心（`baseos-control-center`）**：中/英双语前端选择器、自定义开机启动快捷键（`selector_key`，默认 `L1,R1`）、配置/前端管理、系统诊断页、全按键/摇杆测试页与一键进入 USB 大容量存储模式（支持拔线或长按 START 自动退出并重启）。
+          * **全机型控制中心（`baseos-control-center`）**：中/英双语前端选择器、自定义开机启动快捷键（`selector_key`，默认 `L1,R1`）、配置/前端管理、系统诊断页、全按键/H700 偏移摇杆与 L3/R3 测试页，以及一键进入 USB 大容量存储模式（屏幕带中文/英文提示，支持拔线或长按 `START` 自动退出并重启）。
           * **独立三灯控制工具（`/usr/sbin/baseos-led`）**：支持独立或并发控制电源绿灯（`work`）、低电量红灯（`lowpwr`）与 AXP2202 橙色充电灯（`chg`），包含软件/硬件呼吸与闪烁模式。
-          * **60fps GBA BIOS 开机动画（`baseos-boot-anim`）与早期背光压黑**：预计算 LUT 液晶滤镜与 48 kHz 立体声音频，配合 `512 ms` 充电模式长按开机与无闪烁亮屏同步。
+          * **60fps GBA BIOS 开机动画（`baseos-boot-anim`）与早期背光压黑**：预计算 LUT 液晶滤镜与 48 kHz 立体声音频，无闪烁亮屏同步。
 
           ### 刷机与升级说明
           * **首次刷机**：下载对应机型的 `BaseOS-MultiFrontend-<机型>-${version}.img.zip`，解压后写入 TF1；首次开机扩容后会自动建好 `Frontends/` 与全部共享目录。
-          * **已有 BaseOS A/B 卡升级**：下载对应机型的 `BaseOS-MultiFrontend-<机型>-${version}.bosupd` 放到活动数据卡根目录，开机即可自动完成 A/B 槽位升级并保留游戏、存档与前端配置（从旧版升级后会自动触发一次前端目录重扫，无需手动清理缓存）。
+          * **已有 BaseOS A/B 卡升级**：下载对应机型的 `BaseOS-MultiFrontend-<机型>-${version}.bosupd` 放到活动数据卡根目录，开机即可自动完成 A/B 槽位升级并保留游戏、存档与前端配置（升级后首次开机将自动更新新版 fast loader 并重启生效）。
 
           ---
 
           ## English Release Notes
 
-          All-models H700 multi-frontend release `v${version}` based on upstream [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS) `v1.6.0`.
+          All-models H700 multi-frontend release `v${version}` based on upstream [pvaibhav/BaseOS](https://github.com/pvaibhav/BaseOS) `v1.7.2` (`9544334f`).
 
           ### Supported Models (All 11 H700 Handhelds)
           `rg28xx` · `rg34xx` · `rg34xxsp` · `rg35xxplus` · `rg35xxh` · `rg35xxpro` · `rg35xxsp` · `rg40xxh` · `rg40xxv` · `rgcubexx` · `rgsp`
 
           > Each model includes both a **full flashable image (`.img.zip`)** and an **A/B system upgrade package (`.bosupd`, carrying freshly built native loader boot files)**.
 
-          ### What's New Since v1.6.0.4
-          * **Cross-Frontend Sharing for Bundled Saves & Cheats (`baseos-frontend-paths`)**:
-            * Frontends shipping their own `Saves/`, `Cheats/`, or nested `System/Cheats/` directories now perform a one-time **non-destructive seed merge** (`seed_once`, copying only missing files without overwriting existing shared saves/cheats) followed by nested bind-mounts onto the card-wide `Saves/` and `Cheats/` trees.
-            * Fixed POSIX `sh` recursion variable clobbering in `copy_tree_missing` via subshell isolation and a recursion depth cap (`<= 8`), preventing skipped sibling or nested subdirectories.
-          * **Reliable Detection of Backdated / Copied Frontend Folders (`baseos-frontend-compat`)**:
-            * Bumped `.baseos/compat.scan-state` to `frontend-compat-api=6` and added a sorted `Frontends/*` directory-name signature alongside mtime checks.
-            * Fixes frontends copied from Windows/FAT32 with older preserved timestamps (or under RTC clock skew) being skipped on boot; upgrades trigger one automatic rescan, while normal boots with unchanged directories still skip scanning immediately.
-          * **H700 Analog Stick & L3/R3 Button Test Fix (`baseos-control-center`)**:
-            * Auto-detects the shifted Anbernic H700 `ANBERNIC-keys` axis layout (`ABS_Z`/`ABS_RX` for Left stick, `ABS_RY`/`ABS_RZ` for Right stick) while preserving standard `ABS_X/Y/RX/RY` gamepad support, querying per-axis range and center via `EVIOCGABS` across both dual-stick and single-stick H700 handhelds.
-            * Added a **35% enter / 21% exit** hysteresis deadzone, emitting stick events only on the Button Test page and resetting latched state on entry to eliminate idle drift and return-to-center jitter.
-            * Mapped H700 `BTN_TR2` (`0x139`) and `BTN_MODE` (`0x13c`) to **L3 / R3** (alongside standard `BTN_THUMBL`/`BTN_THUMBR`) and prevented R3 from accidentally cancelling hotkey capture.
-          * **Build & CI Improvements**:
-            * Added `target` model selection to the single-model test workflow and raised QEMU smoke-test RAM from `512 MB` to `1024 MB` to prevent initramfs tmpfs `write error` on larger rootfs builds.
+          ### What's New Since v1.6.0.5
+
+          #### 1. Synced Upstream BaseOS v1.7.2
+          * **Static C `baseos-init` & Major Cold-Boot Speedups**: Replaces the legacy shell `rcS` script with a statically linked C init (`rootfs/src/baseos-init.c`), hot-sorted `usr-lib.sqfs` readahead, exFAT bitmap preread, and config caching — cutting total cold boot to ~`2.2 s` to menu on RG34XX.
+          * **Short-Press Power-On (v1.7.2)**: Integrates upstream `axp-off --short-press` while preserving BaseOS-MultiFrontend's `512 ms` charger-mode power-on (`--set-onlevel`).
+          * **SD Card & Hot-Swap Stability (v1.7.1)**: Brings in upstream FAT32/exFAT mount guards, TF2 polling, and hot-swap fixes.
+          * **Full Multi-Frontend Port to C `baseos-init`**: Preserves `selector_key` caching, `/data/usb-storage-next-boot`, `baseos-boot-anim` early backlight wake/playback, and `/usr/sbin/frontend-session` handoff.
+
+          #### 2. Default Frontend Persistence Fixes
+          * **Fixed "Could not save default profile" on cached and fresh boots**:
+            * Populated `/run/baseos-config-target` on config-cache hits and fallback paths in `rootfs/src/init/config.h` so saving default frontend (`START`) and boot hotkeys works on every boot.
+            * Preserved `frontend_id=` in `apply_cached_config()` so cached boots no longer drop the configured default frontend or fall back to full catalog scans.
+            * Passed `conf_path` directly to `baseos-config` even on fresh cards where `baseos.conf` does not exist yet (instead of `/dev/null`).
+            * Guarded `chmod 644` in `baseos-config-save` (`2>/dev/null || :`) for FAT32/exFAT cards.
 
           ### Core Feature Highlights
 
-          #### 1. Upstream v1.6.0 Foundation
-          * **H700 Boot Speed Optimizations (Tiers 1–3) & SID-Cached DRAM Training**: Native SPL/loader fast boot and kernel decompression.
+          #### 1. Upstream v1.7.2 Foundation
+          * **Static C `baseos-init`, Native SPL/Loader Fast Boot, & SID-Cached DRAM Training**.
           * **Mesa PanVK Vulkan Driver**: Built-in fbdev PanVK Vulkan support on the stock H700 kbase driver.
-          * **USB Audio, Software PWM Rumble, Live Panel Refresh, `ewdb`, and PortMaster OS Contract**.
+          * **Short-Press Power-On, USB Audio, Software PWM Rumble, Live Panel Refresh, `ewdb`, and PortMaster OS Contract**.
 
           #### 2. Multi-Frontend Architecture & Path Management (BaseOS-MultiFrontend)
           * **Unified Frontend Manager & Compatibility Layer (`baseos-frontend-manager` / `baseos-frontend-paths` / `baseos-frontend-compat` / `frontend-session`)**:
-            * Run multiple frontends and per-profile configurations side by side while automatically provisioning and sharing `Frontends/`, `Games/`, `Saves/`, `Bios/`, `Cheats/`, `Overlays/`, `Shaders/`, and cores with isolated private userdata.
-            * **LIFO unmount ordering** with partial-cleanup recovery prevents diagnostics-screen loops from lingering third-party frontend handles.
+            * Run multiple frontends and per-profile configurations side by side while automatically provisioning and sharing `Frontends/`, `Games/`, `Labels/`, `Saves/`, `Bios/`, `Cheats/`, `Overlays/`, `Shaders/`, and cores with isolated private userdata.
+            * Non-destructive `seed_once` sharing for bundled saves/cheats, directory-signature detection for backdated Windows/FAT32 frontend copies, and **LIFO unmount ordering** with partial-cleanup recovery.
 
           #### 3. All-Models Control Center, LED CLI & Boot Animation (BaseOS-MultiFrontend)
-          * **Control Center (`baseos-control-center`)**: Bilingual (Chinese / English) frontend selector, customizable boot selector hotkey (`selector_key`, default `L1,R1`), profile/package manager, system diagnostics, full gamepad/stick tester, and USB Mass Storage mode with auto-reboot on cable unplug or START hold.
+          * **Control Center (`baseos-control-center`)**: Bilingual (Chinese / English) frontend selector, customizable boot selector hotkey (`selector_key`, default `L1,R1`), profile/package manager, system diagnostics, full gamepad + H700 shifted analog stick / L3 / R3 tester, and USB Mass Storage mode with on-screen hints and auto-reboot on cable unplug or `START` hold.
           * **Independent 3-LED Control CLI (`/usr/sbin/baseos-led`)**: Independent or concurrent control of green (`work`), red (`lowpwr`), and AXP2202 orange (`chg`) LEDs with software/hardware blink and breathe modes.
-          * **60fps GBA BIOS Boot Animation (`baseos-boot-anim`) & Early Backlight Deferral**: Precomputed LUT LCD shaders, 48 kHz stereo ALSA audio, 512 ms charger-mode power-on, and flicker-free backlight wake.
+          * **60fps GBA BIOS Boot Animation (`baseos-boot-anim`) & Early Backlight Deferral**: Precomputed LUT LCD shaders, 48 kHz stereo ALSA audio, and flicker-free backlight wake.
 
           ### Flashing & Upgrading
           * **Fresh install**: Download `BaseOS-MultiFrontend-<model>-${version}.img.zip`, extract, and flash to TF1; first-boot expansion automatically creates `Frontends/` and all shared directories.
-          * **A/B upgrade on an existing BaseOS card**: Copy `BaseOS-MultiFrontend-<model>-${version}.bosupd` to the root of your active data card and power on; BaseOS updates the inactive slot automatically while preserving games, saves, and frontend configs (and automatically rescans `Frontends/` once on first boot).
+          * **A/B upgrade on an existing BaseOS card**: Copy `BaseOS-MultiFrontend-<model>-${version}.bosupd` to the root of your active data card and power on; BaseOS updates the inactive slot automatically while preserving games, saves, and frontend configs.
           EOF
           sed "s/\${version}/${version}/g" RELEASE_NOTES.md.in > RELEASE_NOTES.md
           ls -lh release-assets/
