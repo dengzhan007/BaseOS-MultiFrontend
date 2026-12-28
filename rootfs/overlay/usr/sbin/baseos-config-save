@@ -70,7 +70,8 @@ write_kv_file() {
   else
     printf '%s=%s\n' "$key" "$value" > "$wkv_tmp"
   fi
-  chmod 644 "$wkv_tmp"
+  # FAT/exFAT cards may not support per-file chmod; the mount controls mode.
+  chmod 644 "$wkv_tmp" 2>/dev/null || :
   mv -f "$wkv_tmp" "$wkv_path"
 }
 
