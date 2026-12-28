@@ -355,4 +355,11 @@ boot_anim="$(line_of 'spawn_boot_anim(boot_anim_dir)')"
 	"$INIT_C" "$HERE/rootfs/src/init"/*.h \
 	|| fail "obsolete hostname or mDNS boot path"
 
+grep -q 'frontend_id=' "$HERE/rootfs/src/init/config.h" \
+	|| fail "cached config path dropped frontend_id"
+grep -q '/run/baseos-config-target' "$HERE/rootfs/src/init/config.h" \
+	|| fail "cached config path did not populate baseos-config-target"
+grep -q 'chmod 644 "\$wkv_tmp" 2>/dev/null || :' "$HERE/rootfs/overlay/usr/sbin/baseos-config-save" \
+	|| fail "baseos-config-save must tolerate chmod failure on FAT/exFAT"
+
 echo "baseos-config tests passed"
