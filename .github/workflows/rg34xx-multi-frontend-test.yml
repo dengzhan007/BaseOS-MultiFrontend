@@ -42,6 +42,7 @@ jobs:
     timeout-minutes: 180
     env:
       TARGET: ${{ inputs.target || 'rg34xx' }}
+      BASEOS_PORTABLE_TOOLS_STAMP: "1"
     steps:
       - name: Check out test branch
         uses: actions/checkout@v4
@@ -127,9 +128,9 @@ jobs:
           # downloads (dropbear, curl, e2fsprogs, OpenSSH, ewdb, bash, avahi). Those
           # need the network and take most of an hour; the step below drops
           # only the binaries compiled from src/ and rebuilds those.
-          key: h700-tools-v4-${{ runner.os }}-${{ hashFiles('build/scripts/build-upstream-tools.sh', 'build/docker/Dockerfile') }}
+          key: h700-tools-v5-${{ runner.os }}-${{ hashFiles('build/scripts/build-upstream-tools.sh', 'build/docker/Dockerfile') }}
           restore-keys: |
-            h700-tools-v4-
+            h700-tools-v5-
 
       - name: Build or reuse static H700 tools and framebuffer selector
         run: sh ./build/scripts/build-tools.sh
@@ -139,7 +140,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: work/tools
-          key: h700-tools-v4-${{ runner.os }}-${{ hashFiles('build/scripts/build-upstream-tools.sh', 'build/docker/Dockerfile') }}
+          key: h700-tools-v5-${{ runner.os }}-${{ hashFiles('build/scripts/build-upstream-tools.sh', 'build/docker/Dockerfile') }}
 
       - name: Build or reuse RG34XX audio modules
         run: sh ./build/scripts/build-h700-modules.sh "$TARGET"

@@ -7,11 +7,18 @@ HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$HERE"
 export LC_ALL=C
 
-go_id="$(docker image inspect --format '{{.Id}}' "$BASEOS_GO_IMAGE")"
-tools="$(baseos_image tools "$BASEOS_DOCKER_PLATFORM_AARCH64")"
-splash="$(baseos_image splash "$BASEOS_DOCKER_PLATFORM_AARCH64")"
-tools_id="$(docker image inspect --format '{{.Id}}' "$tools")"
-splash_id="$(docker image inspect --format '{{.Id}}' "$splash")"
+if [ "${BASEOS_PORTABLE_TOOLS_STAMP:-0}" = 1 ]; then
+	dockerfile_hash="$(baseos_sha256_file build/docker/Dockerfile)"
+	go_id="$BASEOS_GO_IMAGE"
+	tools_id="dockerfile:$dockerfile_hash"
+	splash_id="dockerfile:$dockerfile_hash"
+else
+	go_id="$(docker image inspect --format '{{.Id}}' "$BASEOS_GO_IMAGE")"
+	tools="$(baseos_image tools "$BASEOS_DOCKER_PLATFORM_AARCH64")"
+	splash="$(baseos_image splash "$BASEOS_DOCKER_PLATFORM_AARCH64")"
+	tools_id="$(docker image inspect --format '{{.Id}}' "$tools")"
+	splash_id="$(docker image inspect --format '{{.Id}}' "$splash")"
+fi
 
 hash_inputs() {
 	if command -v sha256sum >/dev/null 2>&1; then
