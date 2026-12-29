@@ -24,6 +24,9 @@ concurrency:
   group: baseos-multifrontend-release-all
   cancel-in-progress: false
 
+env:
+  BASEOS_PORTABLE_TOOLS_STAMP: "1"
+
 jobs:
   prepare-shared:
     name: Validate tests & build shared H700 tools + Vulkan
@@ -88,9 +91,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: work/tools
-          key: h700-tools-v4-${{ runner.os }}-${{ hashFiles('build/scripts/build-upstream-tools.sh', 'build/docker/Dockerfile') }}
+          key: h700-tools-v5-${{ runner.os }}-${{ hashFiles('build/scripts/build-upstream-tools.sh', 'build/docker/Dockerfile') }}
           restore-keys: |
-            h700-tools-v4-
+            h700-tools-v5-
 
       - name: Build or reuse static H700 tools
         run: sh ./build/scripts/build-tools.sh
@@ -100,7 +103,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: work/tools
-          key: h700-tools-v4-${{ runner.os }}-${{ hashFiles('build/scripts/build-upstream-tools.sh', 'build/docker/Dockerfile') }}
+          key: h700-tools-v5-${{ runner.os }}-${{ hashFiles('build/scripts/build-upstream-tools.sh', 'build/docker/Dockerfile') }}
 
       - name: Restore H700 Vulkan driver cache
         id: vulkan-cache
